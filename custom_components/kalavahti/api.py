@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import re
 from typing import Any
 
 import aiohttp
@@ -11,6 +12,9 @@ import aiohttp
 from .const import API_BASE
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
+
+
+_UNNAMED = re.compile(r"^\d{7} \d{7}$")
 
 
 class SuomenkalatError(Exception):
@@ -31,14 +35,31 @@ class Lake:
 
     @property
     def key(self) -> str:
-        """Stable identifier: name and municipality together are unique enough."""
-        return f"{self.name}|{self.municipality}"
+        """Unique identifier; one municipality can have several lakes of a name."""
+        return (
+            f"{self.name}|{self.municipality}|{self.latitude:.4f},{self.longitude:.4f}"
+        )
+
+    @property
+    def unnamed(self) -> bool:
+        """SYKE names unnamed ponds by their coordinates, e.g. "6738953 2542275"."""
+        return bool(_UNNAMED.match(self.name))
+
+    @property
+    def display_name(self) -> str:
+        """Name for people."""
+        return "Nimetön lampi" if self.unnamed else self.name
 
     @property
     def label(self) -> str:
         """Human readable label for selectors."""
         area = f", {self.area_ha:g} ha" if self.area_ha else ""
-        return f"{self.name} ({self.municipality}{area})"
+        return f"{self.display_name} ({self.municipality}{area})"
+
+    @property
+    def radius_km(self) -> float:
+        """Radius of a circle with the lake's area, to estimate shore distance."""
+        return math.sqrt((self.area_ha or 0) / 100 / math.pi)
 
     @classmethod
     def from_api(cls, row: dict[str, Any]) -> Lake:
@@ -71,16 +92,43 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def shore_km(lake: Lake, latitude: float, longitude: float) -> float:
+    """Rough distance to the shore: centre distance minus the lake's radius."""
+    centre = haversine_km(latitude, longitude, lake.latitude, lake.longitude)
+    return max(0.0, centre - lake.radius_km)
+
+
 def nearest_lakes(
-    lakes: list[Lake], latitude: float, longitude: float, limit: int
+    lakes: list[Lake],
+    latitude: float,
+    longitude: float,
+    limit: int,
+    big_ha: float = 100,
+    big_within_km: float = 20,
+    big_limit: int = 5,
 ) -> list[tuple[Lake, float]]:
-    """Return the closest lakes with their distance in km."""
-    with_distance = [
-        (lake, haversine_km(latitude, longitude, lake.latitude, lake.longitude))
+    """Closest named lakes by shore distance, plus big lakes a bit further away.
+
+    Small ponds crowd out big lakes whose centre is far even when the shore is
+    near, so up to `big_limit` lakes of at least `big_ha` within `big_within_km`
+    are always offered too. Unnamed ponds are left out.
+    """
+    named = [
+        (lake, shore_km(lake, latitude, longitude))
         for lake in lakes
+        if not lake.unnamed
     ]
-    with_distance.sort(key=lambda item: item[1])
-    return with_distance[:limit]
+    named.sort(key=lambda item: item[1])
+    chosen = named[:limit]
+    keys = {lake.key for lake, _ in chosen}
+    big = [
+        item
+        for item in named[limit:]
+        if (item[0].area_ha or 0) >= big_ha and item[1] <= big_within_km
+    ][:big_limit]
+    chosen.extend(item for item in big if item[0].key not in keys)
+    chosen.sort(key=lambda item: item[1])
+    return chosen
 
 
 def search_lakes(lakes: list[Lake], query: str, limit: int) -> list[Lake]:
@@ -91,6 +139,8 @@ def search_lakes(lakes: list[Lake], query: str, limit: int) -> list[Lake]:
     starts: list[Lake] = []
     contains: list[Lake] = []
     for lake in lakes:
+        if lake.unnamed:
+            continue
         name = lake.name.casefold()
         if name.startswith(q):
             starts.append(lake)

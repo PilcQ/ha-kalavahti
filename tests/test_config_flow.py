@@ -12,6 +12,8 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.kalavahti.api import SuomenkalatError
 from custom_components.kalavahti.const import DOMAIN
 
+from .conftest import LAKES
+
 
 async def _start(hass: HomeAssistant, option: str):
     result = await hass.config_entries.flow.async_init(
@@ -30,7 +32,7 @@ async def test_home_flow(hass: HomeAssistant, mock_lakes: AsyncMock) -> None:
     assert result["step_id"] == "pick_lake"
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"lake": "Pyhäjärvi|Tampere"}
+        result["flow_id"], {"lake": LAKES[1].key}
     )
     assert result["step_id"] == "details"
 
@@ -81,7 +83,7 @@ async def test_lake_search_flow(hass: HomeAssistant, mock_lakes: AsyncMock) -> N
     )
     assert result["step_id"] == "lake_results"
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"lake": "Saimaa|Taipalsaari"}
+        result["flow_id"], {"lake": LAKES[0].key}
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
@@ -95,13 +97,13 @@ async def test_duplicate_lake_aborts(
     hass: HomeAssistant, mock_lakes: AsyncMock
 ) -> None:
     """The same lake cannot be added twice."""
-    MockConfigEntry(domain=DOMAIN, unique_id="Saimaa|Taipalsaari").add_to_hass(hass)
+    MockConfigEntry(domain=DOMAIN, unique_id=LAKES[0].key).add_to_hass(hass)
     result = await _start(hass, "lake")
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"query": "saimaa"}
     )
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"lake": "Saimaa|Taipalsaari"}
+        result["flow_id"], {"lake": LAKES[0].key}
     )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
@@ -137,3 +139,36 @@ async def test_options_flow(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options == {"water_type": "river", "vuoksi_watershed": True}
+
+
+async def test_search_from_nearest_list(
+    hass: HomeAssistant, mock_lakes: AsyncMock
+) -> None:
+    """The nearest list offers a name search that keeps the home source."""
+    hass.config.latitude, hass.config.longitude = 61.5, 23.7
+    result = await _start(hass, "home")
+    values = [
+        o["value"] for o in result["data_schema"].schema["lake"].config["options"]
+    ]
+    assert values[-2:] == ["__search__", "__none__"]
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"lake": "__search__"}
+    )
+    assert result["step_id"] == "lake"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"query": "Näsi"}
+    )
+    labels = [
+        o["label"] for o in result["data_schema"].schema["lake"].config["options"]
+    ]
+    assert labels[0].startswith("Näsijärvi (Tampere") and labels[0].endswith(" km")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"lake": LAKES[3].key}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"name": "Näsijärvi", "water_type": "lake", "vuoksi_watershed": False},
+    )
+    assert result["data"]["source_type"] == "home"
+    assert result["data"]["lake_name"] == "Näsijärvi"

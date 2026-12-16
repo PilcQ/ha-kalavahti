@@ -27,7 +27,7 @@ from homeassistant.helpers.selector import (
 )
 import voluptuous as vol
 
-from .api import Lake, SuomenkalatError, nearest_lakes, search_lakes
+from .api import Lake, SuomenkalatError, nearest_lakes, search_lakes, shore_km
 from .const import (
     CONF_LAKE_MUNICIPALITY,
     CONF_LAKE_NAME,
@@ -48,6 +48,18 @@ from .data import get_data
 CONF_LAKE = "lake"
 CONF_QUERY = "query"
 NO_LAKE = "__none__"
+SEARCH = "__search__"
+
+_SPECIAL_LABELS = {
+    "fi": {
+        SEARCH: "🔍 Hae järveä nimellä…",
+        NO_LAKE: "📍 Ei järveä – käytä valittua sijaintia",
+    },
+    "en": {
+        SEARCH: "🔍 Search a lake by name…",
+        NO_LAKE: "📍 No lake – use the chosen location",
+    },
+}
 
 
 def _water_schema(water_type: str, vuoksi: bool) -> dict[Any, Any]:
@@ -76,6 +88,11 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
         self._name: str | None = None
         self._lake: Lake | None = None
         self._candidates: dict[str, Lake] = {}
+        self._origin: tuple[float, float] | None = None
+
+    def _special(self, value: str) -> str:
+        lang = "fi" if (self.hass.config.language or "").startswith("fi") else "en"
+        return _SPECIAL_LABELS[lang][value]
 
     @staticmethod
     @callback
@@ -138,6 +155,9 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
         assert self._latitude is not None and self._longitude is not None
         if user_input is not None:
             choice = user_input[CONF_LAKE]
+            if choice == SEARCH:
+                self._origin = (self._latitude, self._longitude)
+                return await self.async_step_lake()
             self._lake = self._candidates.get(choice)
             if self._lake:
                 self._latitude = self._lake.latitude
@@ -157,7 +177,8 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
             SelectOptionDict(value=lake.key, label=f"{lake.label} · {km:.1f} km")
             for lake, km in nearest
         ]
-        options.append(SelectOptionDict(value=NO_LAKE, label="—"))
+        options.append(SelectOptionDict(value=SEARCH, label=self._special(SEARCH)))
+        options.append(SelectOptionDict(value=NO_LAKE, label=self._special(NO_LAKE)))
         return self.async_show_form(
             step_id="pick_lake",
             data_schema=vol.Schema(
@@ -185,7 +206,8 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_abort(reason="cannot_connect")
             found = search_lakes(lakes, user_input[CONF_QUERY], LAKE_SEARCH_LIMIT)
             if found:
-                self._source_type = SOURCE_LAKE
+                if self._origin is None:
+                    self._source_type = SOURCE_LAKE
                 self._candidates = {lake.key: lake for lake in found}
                 return await self.async_step_lake_results()
             errors["base"] = "no_lakes_found"
@@ -207,8 +229,14 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
             self._name = self._lake.name
             return await self.async_step_details()
 
+        def label(lake: Lake) -> str:
+            if self._origin is None:
+                return lake.label
+            km = shore_km(lake, *self._origin)
+            return f"{lake.label} · {km:.1f} km"
+
         options = [
-            SelectOptionDict(value=key, label=lake.label)
+            SelectOptionDict(value=key, label=label(lake))
             for key, lake in self._candidates.items()
         ]
         return self.async_show_form(

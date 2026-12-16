@@ -31,7 +31,7 @@ WATER_RIVER: Final = "river"
 WATER_SEA: Final = "sea"
 WATER_TYPES: Final = [WATER_LAKE, WATER_RIVER, WATER_SEA]
 
-NEAREST_LAKES_LIMIT: Final = 10
+NEAREST_LAKES_LIMIT: Final = 12
 LAKE_SEARCH_LIMIT: Final = 25
 
 # Suomenkalat.fi asks clients to fetch each file once and keep it.
