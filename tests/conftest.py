@@ -32,3 +32,43 @@ def mock_lakes() -> Generator[AsyncMock]:
         new=AsyncMock(return_value=LAKES),
     ) as mock:
         yield mock
+
+
+def rules_payload(**overrides: tuple[str, str]) -> dict:
+    """An API response matching the coded table, with optional overrides."""
+    from custom_components.kalavahti.rules import API_TEXT_AT_VERIFY, NO_SEASON, NO_SIZE
+
+    texts = {**API_TEXT_AT_VERIFY, **overrides}
+    data = [
+        {
+            "slug": slug,
+            "nimi": slug.title(),
+            "pyyntimitta": size,
+            "rauhoitusaika": season,
+            "url": f"https://suomenkalat.fi/kalalajit/{slug}/",
+        }
+        for slug, (size, season) in texts.items()
+    ]
+    data.append(
+        {
+            "slug": "ahven",
+            "nimi": "Ahven",
+            "pyyntimitta": NO_SIZE,
+            "rauhoitusaika": NO_SEASON,
+        }
+    )
+    return {
+        "api": "v1",
+        "lahteet": [{"nimi": "VNa 1360/2015", "tarkistettu": "25.7.2026"}],
+        "data": data,
+    }
+
+
+@pytest.fixture(autouse=True)
+def mock_rules_api() -> Generator[AsyncMock]:
+    """Never hit the network for rules."""
+    with patch(
+        "custom_components.kalavahti.api.SuomenkalatClient.async_get_rules",
+        new=AsyncMock(return_value=rules_payload()),
+    ) as mock:
+        yield mock

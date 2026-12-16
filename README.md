@@ -32,9 +32,9 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 
 | Ominaisuus | Tila |
 |---|---|
-| 📍 Kalapaikat: koti, järvi nimellä haettuna tai mikä tahansa paikka kartalta (esim. mökki) | ✅ v0.0.1 |
-| 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ v0.0.1 |
-| 🐟 Tänään rauhoitetut lajit ja alamitat | 🚧 v0.1 |
+| 📍 Kalapaikat: koti, järvi nimellä haettuna tai mikä tahansa paikka kartalta (esim. mökki) | ✅ v0.1 |
+| 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ v0.1 |
+| 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ v0.1 |
 | 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | 🚧 v0.2 |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | 🚧 v1.0 |
 
@@ -67,15 +67,41 @@ Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoi
 
 Lopuksi valitaan vesityyppi (järvi, joki tai meri) ja se, kuuluuko paikka Vuoksen vesistöön, koska ne vaikuttavat valtakunnallisiin sääntöihin. Lisää integraatio uudelleen jokaista uutta paikkaa varten.
 
+## Sensorit
+
+Jokaiselle paikalle tulee oma laite ja nämä sensorit:
+
+| Sensori | Tila | Attribuutit |
+|---|---|---|
+| **Rauhoitetut lajit tänään** | lajien määrä | `species` (laji, syy, koskeeko vain rasvaevällisiä, voimassa asti, lähteen teksti), `names`, `notes` |
+| **Alamitat** | lajien määrä | `sizes` (laji, cm, huomautus), `summary` esim. "Kuha 42 cm, Lohi 60 cm" |
+| **Seuraava sääntömuutos** | päivämäärä | Päivä, jolloin jokin rauhoitus alkaa tai päättyy |
+
+Säännöt lasketaan uudelleen joka yö keskiyöllä. Ne riippuvat paikan leveyspiiristä (63°30′, 64° ja 67°), vesityypistä (järvi, joki tai meri), Vuoksen vesistöstä ja Inarijärvestä.
+
+**Miten säännöt pysyvät ajan tasalla:** Suomenkalat.fi julkaisee säännöt tekstinä, joten Kalavahdissa on niistä rakenteinen taulukko. Kalavahti vertaa sitä rajapinnan tekstiin kahdesti päivässä. Jos lähteen teksti muuttuu, Home Assistant näyttää korjausilmoituksen, jossa kerrotaan, minkä lajien säännöt muuttuivat.
+
+Esimerkkiautomaatio:
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: sensor.mokki_rauhoitetut_lajit_tanaan
+actions:
+  - action: notify.mobile_app_puhelin
+    data:
+      message: "Rauhoitettu tänään: {{ state_attr('sensor.mokki_rauhoitetut_lajit_tanaan', 'names') }}"
+```
+
 ## Dashboard-kortti
 
-Kortti tulee integraation mukana, joten erillistä resurssia ei tarvitse lisätä.
+Kortti tulee integraation mukana, joten erillistä resurssia ei tarvitse lisätä. Anna sille mikä tahansa paikan Kalavahti-sensori, niin kortti löytää muut saman paikan sensorit itse.
 
 ```yaml
 type: custom:kalavahti-card
-title: Mökki
-entities:
-  - sensor.mokki_rauhoitetut_lajit
+entity: sensor.mokki_rauhoitetut_lajit_tanaan
+# title: Mökki        # oletuksena paikan nimi
+# show_sizes: false   # piilota alamitat
 ```
 
 ## In English

@@ -74,5 +74,26 @@
         "sea": "Sea"
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "protected_species": {
+        "name": "Protected species today",
+        "unit_of_measurement": "species"
+      },
+      "size_limits": {
+        "name": "Minimum sizes",
+        "unit_of_measurement": "species"
+      },
+      "next_rule_change": {
+        "name": "Next rule change"
+      }
+    }
+  },
+  "issues": {
+    "rules_source_changed": {
+      "title": "Fishing rules have changed at the source",
+      "description": "Suomenkalat.fi now shows different national rules for: {species} (source checked {checked}). Kalavahti's rule table was written against rules checked {verified}, so its results may be out of date until Kalavahti is updated. Check the current rules at {restrictions_url} and update Kalavahti when a new version is available."
+    }
   }
 }

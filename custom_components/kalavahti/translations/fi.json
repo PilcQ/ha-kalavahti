@@ -74,5 +74,26 @@
         "sea": "Meri"
       }
     }
+  },
+  "entity": {
+    "sensor": {
+      "protected_species": {
+        "name": "Rauhoitetut lajit tänään",
+        "unit_of_measurement": "lajia"
+      },
+      "size_limits": {
+        "name": "Alamitat",
+        "unit_of_measurement": "lajia"
+      },
+      "next_rule_change": {
+        "name": "Seuraava sääntömuutos"
+      }
+    }
+  },
+  "issues": {
+    "rules_source_changed": {
+      "title": "Kalastussäännöt ovat muuttuneet lähteessä",
+      "description": "Suomenkalat.fi näyttää nyt eri valtakunnalliset säännöt lajeille: {species} (lähde tarkistettu {checked}). Kalavahdin sääntötaulukko on tehty {verified} tarkistettujen sääntöjen mukaan, joten tulokset voivat olla vanhentuneita, kunnes Kalavahti päivitetään. Tarkista voimassa olevat säännöt osoitteesta {restrictions_url} ja päivitä Kalavahti, kun uusi versio on saatavilla."
+    }
   }
 }

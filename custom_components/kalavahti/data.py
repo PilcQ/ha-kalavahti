@@ -3,22 +3,28 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import asdict
 import logging
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .api import Lake, SuomenkalatClient, SuomenkalatError
-from .const import DOMAIN, LAKES_REFRESH
+from .const import DOMAIN, LAKES_REFRESH, RESTRICTIONS_URL
+from .rules import RULES_VERIFIED, changed_species
 
 _LOGGER = logging.getLogger(__name__)
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.lakes"
+SIGNAL_RULES_UPDATED = f"{DOMAIN}_rules_updated"
+ISSUE_RULES_CHANGED = "rules_source_changed"
 
 
 class KalavahtiData:
@@ -35,6 +41,9 @@ class KalavahtiData:
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._lakes: list[Lake] | None = None
         self._lock = asyncio.Lock()
+        self.rules_texts: dict[str, dict[str, str]] = {}
+        self.rules_checked: str | None = None
+        self.unsub_rules_timer: Callable[[], None] | None = None
 
     async def async_get_lakes(self) -> list[Lake]:
         """Return the lake list from memory, storage or the API."""
@@ -68,6 +77,54 @@ class KalavahtiData:
                 }
             )
             return lakes
+
+    async def async_refresh_rules(self, *_: Any) -> None:
+        """Fetch the API's rule texts and flag changes against the coded table.
+
+        The coded table works without the API, so a failed fetch only keeps
+        the previous texts.
+        """
+        try:
+            payload = await self.client.async_get_rules()
+        except SuomenkalatError as err:
+            _LOGGER.debug("Rules refresh failed: %s", err)
+            return
+
+        rows = [row for row in payload["data"] if isinstance(row, dict)]
+        self.rules_texts = {
+            row["slug"]: {
+                "pyyntimitta": row.get("pyyntimitta", ""),
+                "rauhoitusaika": row.get("rauhoitusaika", ""),
+                "url": row.get("url", ""),
+            }
+            for row in rows
+            if "slug" in row
+        }
+        sources = payload.get("lahteet") or [{}]
+        self.rules_checked = sources[0].get("tarkistettu")
+
+        changed = changed_species(rows)
+        if changed:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_RULES_CHANGED,
+                is_fixable=False,
+                is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_RULES_CHANGED,
+                translation_placeholders={
+                    "species": ", ".join(changed),
+                    "verified": RULES_VERIFIED,
+                    "checked": self.rules_checked or "?",
+                    "restrictions_url": RESTRICTIONS_URL,
+                },
+                learn_more_url="https://github.com/PilcQ/ha-kalavahti/issues",
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_RULES_CHANGED)
+
+        async_dispatcher_send(self.hass, SIGNAL_RULES_UPDATED)
 
 
 def get_data(hass: HomeAssistant) -> KalavahtiData:
