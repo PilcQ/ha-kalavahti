@@ -25,6 +25,8 @@ import aiohttp
 
 from .api import REQUEST_TIMEOUT, SuomenkalatError
 
+# TODO(2027-02): retry HTTPS. On 16.12.2026 https://avoinkara.mmm.fi had a
+# certificate for another host (ERR_CERT_COMMON_NAME_INVALID), so HTTP is used.
 WFS_URL = "http://avoinkara.mmm.fi/geoserver/wfs"
 LAYER = "avoin:kalastusrajoitus"
 NEARBY_KM = 2.0
