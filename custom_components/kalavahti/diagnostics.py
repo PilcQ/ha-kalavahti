@@ -31,7 +31,9 @@ async def async_get_config_entry_diagnostics(
             "last_update_success": runtime.bite.last_update_success,
             "index": bite.now.value if bite else None,
             "scores": bite.now.scores if bite else None,
-            "water_station": bite.water_station.name if bite and bite.water_station else None,
+            "water_station": bite.water_station.name
+            if bite and bite.water_station
+            else None,
         },
         "restrictions": {
             "last_update_success": runtime.restrictions.last_update_success,
