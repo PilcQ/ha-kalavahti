@@ -1,0 +1,14 @@
+{
+  "domain": "kalavahti",
+  "name": "Kalavahti",
+  "codeowners": ["@PilcQ"],
+  "config_flow": true,
+  "after_dependencies": ["frontend"],
+  "dependencies": ["http"],
+  "documentation": "https://github.com/PilcQ/ha-kalavahti",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/PilcQ/ha-kalavahti/issues",
+  "requirements": [],
+  "version": "0.0.1"
+}

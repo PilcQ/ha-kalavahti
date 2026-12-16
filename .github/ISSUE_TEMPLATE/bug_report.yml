@@ -1,0 +1,27 @@
+name: Bug report / Virheilmoitus
+description: Something does not work / Jokin ei toimi
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Kalavahti version
+    validations:
+      required: true
+  - type: input
+    id: ha
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / Mitä tapahtui?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Lokit
+      render: text

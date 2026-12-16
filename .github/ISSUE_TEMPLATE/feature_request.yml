@@ -1,0 +1,10 @@
+name: Feature request / Toive
+description: Idea for Kalavahti / Idea Kalavahtiin
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like? / Mitä toivoisit?
+    validations:
+      required: true

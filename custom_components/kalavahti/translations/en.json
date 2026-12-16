@@ -1,0 +1,78 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a fishing location",
+        "description": "Where do you fish? You can add as many locations as you like, for example home and a summer cottage.",
+        "menu_options": {
+          "home": "Home Assistant home location",
+          "lake": "Search a lake by name or municipality",
+          "place": "Another place on the map (e.g. summer cottage)"
+        }
+      },
+      "place": {
+        "title": "Pick a place",
+        "data": {
+          "name": "Name",
+          "location": "Location"
+        }
+      },
+      "pick_lake": {
+        "title": "Nearest lakes",
+        "description": "Choose the lake you fish on, or — to use the exact coordinates.",
+        "data": {
+          "lake": "Lake"
+        }
+      },
+      "lake": {
+        "title": "Search a lake",
+        "description": "Type a lake name or a municipality. The list covers all 29 584 Finnish lakes larger than one hectare.",
+        "data": {
+          "query": "Lake or municipality"
+        }
+      },
+      "lake_results": {
+        "title": "Matching lakes",
+        "data": {
+          "lake": "Lake"
+        }
+      },
+      "details": {
+        "title": "Location details",
+        "description": "The water type and watershed decide which national rules apply.",
+        "data": {
+          "name": "Name",
+          "water_type": "Water type",
+          "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)"
+        }
+      }
+    },
+    "error": {
+      "no_lakes_found": "No lakes matched. Try a shorter name or a municipality."
+    },
+    "abort": {
+      "already_configured": "This location is already added.",
+      "cannot_connect": "Could not reach Suomenkalat.fi. Try again later."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Location details",
+        "data": {
+          "water_type": "Water type",
+          "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "water_type": {
+      "options": {
+        "lake": "Lake",
+        "river": "River or brook",
+        "sea": "Sea"
+      }
+    }
+  }
+}

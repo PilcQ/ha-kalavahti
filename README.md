@@ -1,0 +1,108 @@
+<p align="center">
+  <img src="custom_components/kalavahti/brand/icon@2x.png" alt="Kalavahti" width="128">
+</p>
+
+<h1 align="center">Kalavahti</h1>
+
+<p align="center">
+🎣 Home Assistant -integraatio: kalojen rauhoitusajat ja alamitat, syönti-indeksi sekä kalastusrajoitusalueet Suomen vesille.<br>
+<em>Fishing rules, bite index & restriction areas for Finland.</em>
+</p>
+
+<p align="center">
+  <a href="https://github.com/PilcQ/ha-kalavahti/actions/workflows/validate.yml"><img src="https://img.shields.io/github/actions/workflow/status/PilcQ/ha-kalavahti/validate.yml?branch=main&label=Validate&logo=github" alt="Validate"></a>
+  <a href="https://github.com/PilcQ/ha-kalavahti/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/PilcQ/ha-kalavahti/tests.yml?branch=main&label=Tests&logo=pytest" alt="Tests"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=PilcQ&repository=ha-kalavahti&category=integration"><img src="https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg?logo=home-assistant" alt="Marketplace"></a>
+  <a href="https://github.com/PilcQ/ha-kalavahti/releases"><img src="https://img.shields.io/github/v/release/PilcQ/ha-kalavahti?include_prereleases&label=release" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/PilcQ/ha-kalavahti" alt="License"></a>
+  <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-2025.2%2B-41BDF5?logo=home-assistant" alt="Home Assistant"></a>
+  <a href="https://analytics.home-assistant.io/custom_integrations.json"><img src="https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=installations&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.kalavahti.total" alt="Installations"></a>
+  <a href="https://github.com/PilcQ/ha-kalavahti/commits/main"><img src="https://img.shields.io/github/last-commit/PilcQ/ha-kalavahti" alt="Last commit"></a>
+  <a href="https://github.com/PilcQ/ha-kalavahti/issues"><img src="https://img.shields.io/github/issues/PilcQ/ha-kalavahti" alt="Issues"></a>
+  <a href="https://github.com/PilcQ/ha-kalavahti/stargazers"><img src="https://img.shields.io/github/stars/PilcQ/ha-kalavahti?style=flat" alt="Stars"></a>
+  <a href="https://www.buymeacoffee.com/pilcq"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-pilcq-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
+</p>
+
+> [!WARNING]
+> Kehitysversio. Ensimmäinen julkaisu tulee Home Assistant Marketplaceen tammikuussa 2027.
+
+## Mitä Kalavahti tekee
+
+Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
+
+| Ominaisuus | Tila |
+|---|---|
+| 📍 Kalapaikat: koti, järvi nimellä haettuna tai mikä tahansa paikka kartalta (esim. mökki) | ✅ v0.0.1 |
+| 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ v0.0.1 |
+| 🐟 Tänään rauhoitetut lajit ja alamitat | 🚧 v0.1 |
+| 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | 🚧 v0.2 |
+| 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | 🚧 v1.0 |
+
+Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoitukset ja osakaskuntien säännöt ovat usein tiukempia. Tarkista ne aina osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/).
+
+## Asennus
+
+### Home Assistant Marketplace (suositeltu)
+
+[![Avaa Home Assistantissa](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=PilcQ&repository=ha-kalavahti&category=integration)
+
+1. Avaa Marketplace ja lisää tämä repo mukautettuna repona (kunnes integraatio on katalogissa).
+2. Asenna **Kalavahti** ja käynnistä Home Assistant uudelleen.
+
+### Käsin
+
+1. Lataa `kalavahti.zip` uusimmasta [releasesta](https://github.com/PilcQ/ha-kalavahti/releases).
+2. Pura se kansioon `config/custom_components/kalavahti/`.
+3. Käynnistä Home Assistant uudelleen.
+
+## Käyttöönotto
+
+[![Lisää integraatio](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=kalavahti)
+
+**Asetukset → Laitteet ja palvelut → Lisää integraatio → Kalavahti.** Valitse paikka jollakin kolmesta tavasta:
+
+- **Kotisijainti:** Kalavahti ehdottaa kymmentä lähintä järveä.
+- **Hae järveä:** nimellä tai kunnalla kaikista 29 584 yli hehtaarin järvestä.
+- **Muu paikka kartalta:** esimerkiksi mökki. Lähimmät järvet ehdotetaan samoin.
+
+Lopuksi valitaan vesityyppi (järvi, joki tai meri) ja se, kuuluuko paikka Vuoksen vesistöön, koska ne vaikuttavat valtakunnallisiin sääntöihin. Lisää integraatio uudelleen jokaista uutta paikkaa varten.
+
+## Dashboard-kortti
+
+Kortti tulee integraation mukana, joten erillistä resurssia ei tarvitse lisätä.
+
+```yaml
+type: custom:kalavahti-card
+title: Mökki
+entities:
+  - sensor.mokki_rauhoitetut_lajit
+```
+
+## In English
+
+Kalavahti shows, for each of your fishing spots in Finland, which species are protected today, the minimum sizes, a bite index and whether a fishing restriction area applies. Add it under **Settings → Devices & services → Add integration → Kalavahti**. The dashboard card is bundled with the integration.
+
+## Tietolähteet
+
+- [Suomenkalat.fi](https://suomenkalat.fi/api/): pyyntimitat, rauhoitusajat ja järvet (CC BY 4.0)
+- SYKE, Järvirekisteri (CC BY 4.0)
+- Valtioneuvoston asetus kalastuksesta (1360/2015)
+
+Data haetaan harvoin ja tallennetaan välimuistiin: järvilista kerran viikossa ja säännöt kahdesti päivässä.
+
+## Kehitys
+
+```bash
+pip install -r requirements_test.txt
+pytest
+```
+
+## Tuki
+
+Jos löydät virheen tai sinulla on idea, avaa [issue](https://github.com/PilcQ/ha-kalavahti/issues). Jos Kalavahti on sinulle hyödyllinen, voit tarjota kahvit:
+
+<a href="https://www.buymeacoffee.com/pilcq"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-pilcq-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
+
+## Lisenssi
+
+[MIT](LICENSE). Data kuuluu lähteilleen omilla lisensseillään.
