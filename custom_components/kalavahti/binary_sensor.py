@@ -58,9 +58,10 @@ class RestrictionSensor(CoordinatorEntity[RestrictionCoordinator], BinarySensorE
     def extra_state_attributes(self) -> dict[str, Any]:
         """Areas covering the location and those within 2 km."""
         active = self._active()
+        today = dt_util.now().date()
         return {
-            "restrictions": [r.as_dict() for r in active if r.inside],
-            "nearby": [r.as_dict() for r in active if not r.inside][:20],
+            "restrictions": [r.as_dict(today) for r in active if r.inside],
+            "nearby": [r.as_dict(today) for r in active if not r.inside][:20],
             "nearby_count": sum(1 for r in active if not r.inside),
             "check_also": RESTRICTIONS_URL,
         }

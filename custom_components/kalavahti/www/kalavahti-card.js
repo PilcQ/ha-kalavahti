@@ -9,7 +9,7 @@
  *   show_bite: true       # optional: bite index, 48 h forecast and solunar
  *   show_restrictions: true  # optional: restriction areas from kalastusrajoitus.fi
  */
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "1.0.0";
 
 const fmtDate = (iso, lang) => {
   if (!iso) return "";
@@ -124,7 +124,7 @@ class KalavahtiCard extends HTMLElement {
     const item = (r) => `<li><span class="name">${r.url
       ? `<a href="${e(r.url)}" target="_blank" rel="noopener">${e(r.title)}</a>` : e(r.title)}${r.type && r.type !== r.title
       ? ` <small>${e(r.type)}</small>` : ""}${r.text ? `<br><small>${e(r.text)}</small>` : ""}</span>
-      <span class="until">${r.valid_to ? `→ ${e(fmtDate(r.valid_to, lang))}` : ""}</span></li>`;
+      <span class="until">${(r.until || r.valid_to) ? `→ ${e(fmtDate(r.until || r.valid_to, lang))}` : "koko vuoden"}</span></li>`;
     const near = a.nearby_count ? `<div class="note">📍 ${e(a.nearby_count)} rajoitusaluetta 2 km:n säteellä</div>` : "";
     if (st.state === "on") {
       return `<div class="alert"><b>⚠️ Paikka on kalastusrajoitusalueella</b><ul>${(a.restrictions || []).map(item).join("")}</ul></div>${near}`;

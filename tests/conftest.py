@@ -132,17 +132,38 @@ RESTRICTION_GEOJSON = {
     "type": "FeatureCollection",
     "features": [
         {
-            "id": "kalastusrajoitus.1",
+            # Real property layout from avoin:kalastusrajoitus (16.12.2026).
+            "type": "Feature",
+            "id": "kalastusrajoitus.73803",
             "geometry": SQUARE,
             "properties": {
-                "nimi": "Koskialue",
-                "rajoitustyyppi": "Kalastuskielto",
-                "kuvaus": "Kalastus kielletty ympäri vuoden",
-                "voimassa_alku": "2020-01-01",
-                "voimassa_loppu": "2030-12-31",
-                "url": "https://kalastusrajoitus.fi/1",
+                "fid": 73803,
+                "KIELLONTUNNUS": 3990,
+                "KIELLONNIMI": "Ingarskilajoen vesistön kalastusrajoitus pyydyskalastuskielto",
+                "KIELLONVOIMAANTULOPVM": "2023-05-09Z",
+                "KIELLONPAATTYMISPVM": "2030-12-31Z",
+                "KIELLONLISATIETO": "Pyydyskalastus kielletty.",
+                "KIELLONVOIMASSAOLO": "Elinvoimakeskuksen kalastusrajoituspäätös (KalL 53 §), voimassa: 1.8-31.12",
+                "KIELTOTYYPIT": "k11",
+                "VIIMEISINPAIVITYS": "2026-01-13Z",
+                "ONKOKIELTOKOKOVUODENVOIMASSA": "2",
             },
-        }
+        },
+        {
+            "type": "Feature",
+            "id": "kalastusrajoitus.73804",
+            "geometry": {
+                "type": "MultiPolygon",
+                "coordinates": [
+                    [[[30.0, 70.0], [30.1, 70.0], [30.1, 70.1], [30.0, 70.0]]]
+                ],
+            },
+            "properties": {
+                "KIELLONTUNNUS": 3990,
+                "KIELLONNIMI": "Ingarskilajoen vesistön kalastusrajoitus pyydyskalastuskielto",
+                "KIELLONVOIMASSAOLO": "Elinvoimakeskuksen kalastusrajoituspäätös (KalL 53 §), voimassa: 1.8-31.12",
+            },
+        },
     ],
 }
 

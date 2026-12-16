@@ -5,64 +5,110 @@ The layer covers bans and restrictions under the Fishing Act and ELY Centre
 decisions, nature reserve bans, migratory fish waters, and regional closed
 seasons and size limits that differ from the national rules.
 
-The attribute schema is not documented, so this module keeps every property
-and picks display fields by name. Geometry checks are done locally.
+Fields used (checked against live data 16.12.2026): KIELLONTUNNUS (id; one
+restriction can have many polygons), KIELLONNIMI, KIELLONVOIMASSAOLO (bans
+and their seasons as text), KIELLONLISATIETO, KIELLONVOIMAANTULOPVM,
+KIELLONPAATTYMISPVM, VIIMEISINPAIVITYS. Geometry checks are done locally.
+The service has no valid HTTPS certificate, so it is read over HTTP.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import date, datetime
+import calendar
+from dataclasses import dataclass, replace
+from datetime import date
 import math
+import re
 from typing import Any
 
 import aiohttp
 
 from .api import REQUEST_TIMEOUT, SuomenkalatError
 
-WFS_URL = "https://avoinkara.mmm.fi/geoserver/wfs"
+WFS_URL = "http://avoinkara.mmm.fi/geoserver/wfs"
 LAYER = "avoin:kalastusrajoitus"
 NEARBY_KM = 2.0
 MAX_FEATURES = 200
 
-_TITLE_KEYS = ("nimi", "name", "kohde", "alue", "otsikko", "title")
-_TYPE_KEYS = ("rajoitustyyppi", "tyyppi", "laji", "rajoitus", "type")
-_TEXT_KEYS = ("kuvaus", "selite", "rajoitusteksti", "teksti", "maarays", "description")
-_URL_KEYS = ("url", "linkki", "link", "paatos", "lisatieto")
-_START_KEYS = ("voimassa_alku", "alkupvm", "alkaa", "voimassaalkaen", "start", "alku")
-_END_KEYS = ("voimassa_loppu", "loppupvm", "paattyy", "voimassaasti", "end", "loppu")
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    """One ban inside a restriction, e.g. "Pilkintäkielto (KalL 54 §)" 1.1–30.4."""
+
+    name: str
+    start: tuple[int, int]  # (day, month)
+    end: tuple[int, int]
+
+    def active(self, day: date) -> bool:
+        """Is the seasonal window open on `day`."""
+        d = (day.month, day.day)
+        s = (self.start[1], self.start[0])
+        e = (self.end[1], self.end[0])
+        return s <= d <= e if s <= e else (d >= s or d <= e)
+
+    @property
+    def all_year(self) -> bool:
+        """Covers the whole year."""
+        return self.start == (1, 1) and self.end == (31, 12)
+
+    def until(self, day: date) -> date | None:
+        """Last day of the current window, None for all year."""
+        if self.all_year or not self.active(day):
+            return None
+        end_md = (self.end[1], self.end[0])
+        year = day.year if (day.month, day.day) <= end_md else day.year + 1
+        last = calendar.monthrange(year, self.end[1])[1]  # source has e.g. 31.11
+        return date(year, self.end[1], min(self.end[0], last))
+
+    def label(self) -> str:
+        """Readable season."""
+        if self.all_year:
+            return f"{self.name}, koko vuoden"
+        return f"{self.name}, {self.start[0]}.{self.start[1]}.–{self.end[0]}.{self.end[1]}."
 
 
 @dataclass(frozen=True, slots=True)
 class Restriction:
-    """One restriction area near a location."""
+    """One restriction (kielto) near a location, possibly many polygons."""
 
     id: str
     title: str
-    kind: str | None
+    rules: tuple[Rule, ...]
     text: str | None
-    url: str | None
     valid_from: date | None
     valid_to: date | None
+    updated: date | None
     inside: bool
     distance_km: float
-    properties: dict[str, Any]
 
     def active(self, day: date) -> bool:
-        """In force on `day`; unknown validity counts as in force."""
+        """In force on `day`: within its validity and at least one season open."""
         if self.valid_from and day < self.valid_from:
             return False
-        return not (self.valid_to and day > self.valid_to)
+        if self.valid_to and day > self.valid_to:
+            return False
+        return not self.rules or any(r.active(day) for r in self.rules)
 
-    def as_dict(self) -> dict[str, Any]:
+    def active_rules(self, day: date) -> list[Rule]:
+        """Bans whose season is open on `day`."""
+        return [r for r in self.rules if r.active(day)]
+
+    def as_dict(self, day: date) -> dict[str, Any]:
         """Compact form for state attributes."""
+        active = self.active_rules(day)
+        untils = [u for r in active if (u := r.until(day))]
         return {
+            "id": self.id,
             "title": self.title,
-            "type": self.kind,
+            "type": ", ".join(dict.fromkeys(r.name for r in active)) or None,
+            "rules": [r.label() for r in self.rules],
             "text": self.text,
-            "url": self.url,
-            "valid_from": self.valid_from.isoformat() if self.valid_from else None,
+            # Only when every open ban ends; an all-year ban means no end date.
+            "until": max(untils).isoformat()
+            if untils and len(untils) == len(active)
+            else None,
             "valid_to": self.valid_to.isoformat() if self.valid_to else None,
+            "updated": self.updated.isoformat() if self.updated else None,
             "inside": self.inside,
             "distance_km": round(self.distance_km, 2),
         }
@@ -70,31 +116,37 @@ class Restriction:
 
 # --- property helpers ---------------------------------------------------------
 
+_RULE_RE = re.compile(
+    r"^\s*(?P<name>.+?),\s*voimassa:\s*"
+    r"(?P<d1>\d{1,2})\.(?P<m1>\d{1,2})\.?\s*-\s*(?P<d2>\d{1,2})\.(?P<m2>\d{1,2})"
+)
 
-def _pick(props: dict[str, Any], keys: tuple[str, ...]) -> Any:
-    lowered = {k.casefold(): v for k, v in props.items()}
-    for key in keys:
-        value = lowered.get(key)
-        if value not in (None, ""):
-            return value
-    for key in keys:  # looser: key contained in the property name
-        for name, value in lowered.items():
-            if key in name and value not in (None, ""):
-                return value
-    return None
+
+def parse_rules(text: Any) -> tuple[Rule, ...]:
+    """Parse KIELLONVOIMASSAOLO.
+
+    Example: "Ongintakielto (KalL 54 §), voimassa: 1.1-30.4<br>Pilkintäkielto ...".
+    """
+    if not text:
+        return ()
+    rules: dict[Rule, None] = {}
+    for part in re.split(r"<br\s*/?>", str(text), flags=re.IGNORECASE):
+        if m := _RULE_RE.match(part):
+            rule = Rule(
+                m["name"].strip(),
+                (int(m["d1"]), int(m["m1"])),
+                (int(m["d2"]), int(m["m2"])),
+            )
+            rules[rule] = None
+    return tuple(rules)
 
 
 def _parse_date(value: Any) -> date | None:
     if value in (None, ""):
         return None
-    text = str(value).strip()
     try:
-        return datetime.fromisoformat(text.replace("Z", "+00:00")).date()
+        return date.fromisoformat(str(value).strip().rstrip("Z")[:10])
     except ValueError:
-        pass
-    try:
-        return datetime.strptime(text.split()[0], "%d.%m.%Y").date()
-    except (ValueError, IndexError):
         return None
 
 
@@ -137,30 +189,28 @@ def contains(geometry: dict[str, Any] | None, lon: float, lat: float) -> bool:
     return False
 
 
-def _points(geometry: dict[str, Any]) -> list[list[float]]:
-    out: list[list[float]] = []
-
-    def walk(node: Any) -> None:
-        if isinstance(node, list) and node and isinstance(node[0], (int, float)):
-            out.append(node)
-        elif isinstance(node, list):
-            for child in node:
-                walk(child)
-
-    walk(geometry.get("coordinates"))
-    return out
+def _rings(geometry: dict[str, Any]) -> list[list[list[float]]]:
+    return [ring for polygon in _polygons(geometry) for ring in polygon]
 
 
 def nearest_km(geometry: dict[str, Any] | None, lon: float, lat: float) -> float:
-    """Distance to the closest vertex, a good-enough estimate for a few km."""
+    """Distance to the closest polygon edge (local flat-earth approximation)."""
     if not geometry:
         return math.inf
+    kx = 111.32 * math.cos(math.radians(lat))
+    ky = 110.57
     best = math.inf
-    k = math.cos(math.radians(lat))
-    for p in _points(geometry):
-        dx = (p[0] - lon) * 111.32 * k
-        dy = (p[1] - lat) * 110.57
-        best = min(best, math.hypot(dx, dy))
+    for ring in _rings(geometry):
+        pts = [((p[0] - lon) * kx, (p[1] - lat) * ky) for p in ring]
+        for (x1, y1), (x2, y2) in zip(pts, pts[1:], strict=False):
+            dx, dy = x2 - x1, y2 - y1
+            length2 = dx * dx + dy * dy
+            t = (
+                0.0
+                if length2 == 0
+                else max(0.0, min(1.0, -(x1 * dx + y1 * dy) / length2))
+            )
+            best = min(best, math.hypot(x1 + t * dx, y1 + t * dy))
     return best
 
 
@@ -174,32 +224,36 @@ def bbox(lat: float, lon: float, km: float) -> tuple[float, float, float, float]
 def parse_features(
     payload: dict[str, Any], lat: float, lon: float
 ) -> list[Restriction]:
-    """Turn a GeoJSON FeatureCollection into restrictions, closest first."""
-    result: list[Restriction] = []
+    """Turn a GeoJSON FeatureCollection into restrictions, closest first.
+
+    Polygons of the same restriction (KIELLONTUNNUS) are merged.
+    """
+    merged: dict[str, Restriction] = {}
     for i, feature in enumerate(payload.get("features") or []):
         props = feature.get("properties") or {}
         geometry = feature.get("geometry")
         inside = contains(geometry, lon, lat)
-        title = _pick(props, _TITLE_KEYS)
-        kind = _pick(props, _TYPE_KEYS)
-        result.append(
-            Restriction(
-                id=str(feature.get("id") or i),
-                title=str(title or kind or "Kalastusrajoitus"),
-                kind=str(kind) if kind not in (None, "") else None,
-                text=(str(t) if (t := _pick(props, _TEXT_KEYS)) else None),
-                url=(str(u) if (u := _pick(props, _URL_KEYS)) else None),
-                valid_from=_parse_date(_pick(props, _START_KEYS)),
-                valid_to=_parse_date(_pick(props, _END_KEYS)),
-                inside=inside,
-                distance_km=0.0 if inside else nearest_km(geometry, lon, lat),
-                properties={
-                    k: v for k, v in props.items() if not isinstance(v, (dict, list))
-                },
+        distance = 0.0 if inside else nearest_km(geometry, lon, lat)
+        rid = str(props.get("KIELLONTUNNUS") or feature.get("id") or i)
+        if (old := merged.get(rid)) is not None:
+            merged[rid] = replace(
+                old,
+                inside=old.inside or inside,
+                distance_km=min(old.distance_km, distance),
             )
+            continue
+        merged[rid] = Restriction(
+            id=rid,
+            title=str(props.get("KIELLONNIMI") or "Kalastusrajoitus"),
+            rules=parse_rules(props.get("KIELLONVOIMASSAOLO")),
+            text=props.get("KIELLONLISATIETO") or None,
+            valid_from=_parse_date(props.get("KIELLONVOIMAANTULOPVM")),
+            valid_to=_parse_date(props.get("KIELLONPAATTYMISPVM")),
+            updated=_parse_date(props.get("VIIMEISINPAIVITYS")),
+            inside=inside,
+            distance_km=distance,
         )
-    result.sort(key=lambda r: (not r.inside, r.distance_km))
-    return result
+    return sorted(merged.values(), key=lambda r: (not r.inside, r.distance_km))
 
 
 class RestrictionClient:

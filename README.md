@@ -23,8 +23,8 @@
   <a href="https://www.buymeacoffee.com/pilcq"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-pilcq-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
 </p>
 
-> [!WARNING]
-> Kehitysversio. Ensimmäinen julkaisu tulee Home Assistant Marketplaceen tammikuussa 2027.
+> [!NOTE]
+> Kalavahti haetaan Home Assistant Marketplacen katalogiin tammikuussa 2027. Siihen asti sen voi lisätä mukautettuna repona.
 
 ## Mitä Kalavahti tekee
 
@@ -32,11 +32,11 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 
 | Ominaisuus | Tila |
 |---|---|
-| 📍 Kalapaikat: koti, järvi nimellä haettuna tai mikä tahansa paikka kartalta (esim. mökki) | ✅ v0.1 |
-| 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ v0.1 |
-| 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ v0.1 |
-| 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ v0.2 |
-| 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ v0.3 |
+| 📍 Kalapaikat: koti, järvi nimellä haettuna tai mikä tahansa paikka kartalta (esim. mökki) | ✅ |
+| 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ |
+| 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ |
+| 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ |
+| 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ |
 
 Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoitukset ja osakaskuntien säännöt ovat usein tiukempia. Tarkista ne aina osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/).
 
@@ -82,7 +82,7 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
 | **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
 | **Painemuutos (3 h)** | hPa | diagnostiikka |
-| **Kalastusrajoitusalue** (binary) | päällä, jos paikka on voimassa olevalla rajoitusalueella | `restrictions` (nimi, tyyppi, kuvaus, linkki, voimassaolo), `nearby` ja `nearby_count` (alueet 2 km:n säteellä) |
+| **Kalastusrajoitusalue** (binary) | päällä, jos paikka on rajoitusalueella, jonka kielto on voimassa tänään | `restrictions` (nimi, kiellot ja niiden kaudet, lisätieto, voimassa asti), `nearby` ja `nearby_count` (alueet 2 km:n säteellä) |
 
 Säännöt lasketaan uudelleen joka yö keskiyöllä. Ne riippuvat paikan leveyspiiristä (63°30′, 64° ja 67°), vesityypistä (järvi, joki tai meri), Vuoksen vesistöstä ja Inarijärvestä.
 

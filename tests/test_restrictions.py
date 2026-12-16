@@ -21,10 +21,12 @@ from custom_components.kalavahti.restrictions import (
     bbox,
     contains,
     parse_features,
+    parse_rules,
 )
 
 from .conftest import RESTRICTION_GEOJSON, SQUARE
 
+TITLE = "Ingarskilajoen vesistön kalastusrajoitus pyydyskalastuskielto"
 DONUT = {
     "type": "MultiPolygon",
     "coordinates": [
@@ -48,33 +50,54 @@ def test_contains() -> None:
     assert not contains({"type": "Point", "coordinates": [0, 0]}, 0, 0)
 
 
-def test_parse_features_fields_and_order() -> None:
-    """Display fields are picked by name, inside areas come first."""
-    near = {
-        "id": "x",
-        "geometry": {
-            "type": "Polygon",
-            "coordinates": [
-                [[24.03, 61.5], [24.04, 61.5], [24.04, 61.51], [24.03, 61.5]]
-            ],
-        },
-        "properties": {
-            "KOHDE_NIMI": "Lahti",
-            "alkupvm": "1.5.2026",
-            "loppupvm": "31.5.2026",
-        },
-    }
-    payload = {"features": [near, *RESTRICTION_GEOJSON["features"]]}
-    items = parse_features(payload, 61.5, 24.0)
-    assert [r.title for r in items] == ["Koskialue", "Lahti"]
-    first, second = items
-    assert first.inside and first.kind == "Kalastuskielto"
-    assert first.url == "https://kalastusrajoitus.fi/1"
-    assert not second.inside and 0 < second.distance_km < 2
-    assert second.valid_from == date(2026, 5, 1)
-    assert second.active(date(2026, 5, 15))
-    assert not second.active(date(2026, 6, 1))
-    assert first.as_dict()["valid_to"] == "2030-12-31"
+def test_parse_rules_real_texts() -> None:
+    """Real KIELLONVOIMASSAOLO texts, with duplicates and odd dates."""
+    rules = parse_rules(
+        "Ongintakielto (KalL 54 §), voimassa: 1.1-30.4<br>"
+        "Pilkintäkielto (KalL 54 §), voimassa: 1.1-30.4<br>"
+        "Pilkintäkielto (KalL 54 §), voimassa: 1.1-30.4"
+    )
+    assert [r.name for r in rules] == [
+        "Ongintakielto (KalL 54 §)",
+        "Pilkintäkielto (KalL 54 §)",
+    ]
+    assert rules[0].active(date(2026, 4, 30))
+    assert not rules[0].active(date(2026, 5, 1))
+    assert rules[0].until(date(2026, 2, 1)) == date(2026, 4, 30)
+
+    odd = parse_rules("Poikkeava rauhoitusaika (KalL 47 §), voimassa: 1.8-31.11")[0]
+    assert odd.until(date(2026, 9, 1)) == date(2026, 11, 30)
+    assert parse_rules("Kalaväylä (KalL 67 §), voimassa: 1.1-31.12 1.1.-31.12.")[
+        0
+    ].all_year
+    assert parse_rules(None) == ()
+    assert parse_rules("tuntematon muoto") == ()
+
+
+def test_parse_features_merges_polygons() -> None:
+    """Polygons of one KIELLONTUNNUS become one restriction."""
+    items = parse_features(RESTRICTION_GEOJSON, 61.5, 24.0)
+    assert len(items) == 1
+    r = items[0]
+    assert r.inside and r.id == "3990" and r.title == TITLE
+    assert r.valid_from == date(2023, 5, 9)
+    assert r.valid_to == date(2030, 12, 31)
+    assert r.active(date(2026, 12, 16))
+    assert not r.active(date(2026, 7, 1))  # season 1.8–31.12
+    assert not r.active(date(2031, 8, 1))  # expired
+    d = r.as_dict(date(2026, 12, 16))
+    assert d["type"] == "Elinvoimakeskuksen kalastusrajoituspäätös (KalL 53 §)"
+    assert d["until"] == "2026-12-31"
+    assert d["rules"] == [
+        "Elinvoimakeskuksen kalastusrajoituspäätös (KalL 53 §), 1.8.–31.12."
+    ]
+
+
+def test_nearby_distance() -> None:
+    """Outside the polygon the distance is estimated."""
+    items = parse_features(RESTRICTION_GEOJSON, 61.61, 24.0)
+    assert not items[0].inside
+    assert 0 < items[0].distance_km < 2
 
 
 def test_bbox() -> None:
@@ -86,7 +109,7 @@ def test_bbox() -> None:
 
 @pytest.mark.real_clients
 async def test_client(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
-    """WFS request uses GeoJSON in lon/lat order."""
+    """WFS request uses GeoJSON in lon/lat order over HTTP."""
     aioclient_mock.get(WFS_URL, json=RESTRICTION_GEOJSON)
     items = await RestrictionClient(async_get_clientsession(hass)).async_get(61.5, 24.0)
     assert items[0].inside
@@ -132,8 +155,17 @@ async def test_binary_sensor_inside(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     state = _state(hass, entry)
     assert state.state == STATE_ON
-    assert state.attributes["restrictions"][0]["title"] == "Koskialue"
+    assert state.attributes["restrictions"][0]["title"] == TITLE
     assert state.attributes["nearby_count"] == 0
+
+
+@pytest.mark.freeze_time("2026-07-01 10:00:00+00:00")
+async def test_binary_sensor_off_season(hass: HomeAssistant) -> None:
+    """Outside the ban's season the sensor is off."""
+    entry = await _setup(hass)
+    state = _state(hass, entry)
+    assert state.state == STATE_OFF
+    assert state.attributes["restrictions"] == []
 
 
 @pytest.mark.freeze_time("2026-12-16 10:00:00+00:00")
@@ -142,7 +174,7 @@ async def test_binary_sensor_outside(hass: HomeAssistant) -> None:
     entry = await _setup(hass, lat=61.61)
     state = _state(hass, entry)
     assert state.state == STATE_OFF
-    assert state.attributes["nearby"][0]["title"] == "Koskialue"
+    assert state.attributes["nearby"][0]["title"] == TITLE
 
 
 async def test_binary_sensor_unavailable(
@@ -154,8 +186,9 @@ async def test_binary_sensor_unavailable(
     assert _state(hass, entry).state == STATE_UNAVAILABLE
 
 
+@pytest.mark.freeze_time("2026-12-16 10:00:00+00:00")
 async def test_diagnostics(hass: HomeAssistant) -> None:
-    """Diagnostics redact coordinates and list WFS property names."""
+    """Diagnostics redact coordinates and list ban names."""
     from custom_components.kalavahti.diagnostics import (
         async_get_config_entry_diagnostics,
     )
@@ -163,4 +196,6 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     entry = await _setup(hass)
     diag = await async_get_config_entry_diagnostics(hass, entry)
     assert diag["entry"]["data"]["latitude"] == "**REDACTED**"
-    assert "nimi" in diag["restrictions"]["property_names"]
+    assert diag["restrictions"]["rules"] == [
+        "Elinvoimakeskuksen kalastusrajoituspäätös (KalL 53 §)"
+    ]

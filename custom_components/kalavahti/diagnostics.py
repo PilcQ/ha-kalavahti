@@ -38,8 +38,8 @@ async def async_get_config_entry_diagnostics(
         "restrictions": {
             "last_update_success": runtime.restrictions.last_update_success,
             "count": len(runtime.restrictions.data or []),
-            "property_names": sorted(
-                {k for r in runtime.restrictions.data or [] for k in r.properties}
+            "rules": sorted(
+                {rule.name for r in runtime.restrictions.data or [] for rule in r.rules}
             ),
         },
     }

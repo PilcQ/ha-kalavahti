@@ -262,7 +262,7 @@ class SykeClient:
                 stations.append(
                     Station(
                         id=int(row["Paikka_Id"]),
-                        name=str(row["Nimi"]),
+                        name=str(row["Nimi"]).strip(),
                         latitude=ddmmss_to_degrees(row["KoordLat"]),
                         longitude=ddmmss_to_degrees(row["KoordLong"]),
                     )
