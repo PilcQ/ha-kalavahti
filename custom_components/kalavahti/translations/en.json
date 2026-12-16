@@ -87,6 +87,27 @@
       },
       "next_rule_change": {
         "name": "Next rule change"
+      },
+      "bite_index": {
+        "name": "Bite index"
+      },
+      "bite_rating": {
+        "name": "Fishing weather",
+        "state": {
+          "poor": "Poor",
+          "fair": "Fair",
+          "good": "Good",
+          "excellent": "Excellent"
+        }
+      },
+      "best_time_today": {
+        "name": "Best time today"
+      },
+      "pressure_change_3h": {
+        "name": "Pressure change (3 h)"
+      },
+      "water_temperature": {
+        "name": "Water temperature"
       }
     }
   },

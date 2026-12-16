@@ -4,23 +4,33 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
     SensorEntity,
     SensorEntityDescription,
+    SensorStateClass,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_LATITUDE, CONF_NAME, EntityCategory
+from homeassistant.const import (
+    CONF_LATITUDE,
+    CONF_NAME,
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfPressure,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from .biteindex import RATINGS
 from .const import (
     ATTRIBUTION,
     CONF_LAKE_NAME,
@@ -31,6 +41,7 @@ from .const import (
     RESTRICTIONS_URL,
     WATER_LAKE,
 )
+from .coordinator import BiteCoordinator, BiteData
 from .data import SIGNAL_RULES_UPDATED, KalavahtiData, get_data
 from .rules import RULES_VERIFIED, Evaluation, Place, evaluate
 
@@ -89,7 +100,6 @@ SENSORS: tuple[KalavahtiSensorDescription, ...] = (
         key="protected_species",
         translation_key="protected_species",
         icon="mdi:fish-off",
-        state_class=None,
         value_fn=lambda ev: len(ev.protected),
         attrs_fn=_protected_attrs,
     ),
@@ -128,7 +138,11 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Create the rule sensors for a location."""
-    async_add_entities(KalavahtiRuleSensor(entry, desc) for desc in SENSORS)
+    entities: list[SensorEntity] = [KalavahtiRuleSensor(entry, d) for d in SENSORS]
+    entities.extend(
+        KalavahtiBiteSensor(entry.runtime_data, entry, d) for d in BITE_SENSORS
+    )
+    async_add_entities(entities)
 
 
 class KalavahtiRuleSensor(SensorEntity):
@@ -195,3 +209,139 @@ class KalavahtiRuleSensor(SensorEntity):
         if self._evaluation is None:
             return {}
         return self.entity_description.attrs_fn(self._evaluation, get_data(self.hass))
+
+
+# --- Bite index sensors -----------------------------------------------------
+
+
+@dataclass(frozen=True, kw_only=True)
+class BiteSensorDescription(SensorEntityDescription):
+    """Describes a sensor fed by the bite coordinator."""
+
+    value_fn: Callable[[BiteData], Any]
+    attrs_fn: Callable[[BiteData], dict[str, Any]] = lambda d: {}
+    available_fn: Callable[[BiteData], bool] = lambda d: True
+
+
+def _iso(when: datetime | None) -> str | None:
+    return when.isoformat() if when else None
+
+
+def _bite_attrs(d: BiteData) -> dict[str, Any]:
+    return {
+        "rating": d.now.rating,
+        "scores": d.now.scores,
+        "best_today_start": _iso(d.best_today[0]) if d.best_today else None,
+        "best_today_index": d.best_today[1] if d.best_today else None,
+        "forecast": [{"time": _iso(h.when), "index": h.value} for h in d.hourly],
+        "solunar": [
+            {
+                "kind": p.kind,
+                "event": p.event,
+                "peak": _iso(p.peak),
+                "start": _iso(p.start),
+                "end": _iso(p.end),
+            }
+            for p in d.periods
+        ],
+        "moon_phase": d.moon_phase,
+        "moon_age_days": d.moon_age,
+        "pressure": d.pressure,
+        "pressure_change_3h": d.pressure_change_3h,
+        "wind_speed": d.wind_speed,
+        "wind_direction": d.wind_direction,
+        "water_temperature": d.water_temp,
+    }
+
+
+BITE_SENSORS: tuple[BiteSensorDescription, ...] = (
+    BiteSensorDescription(
+        key="bite_index",
+        translation_key="bite_index",
+        icon="mdi:fish",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.now.value,
+        attrs_fn=_bite_attrs,
+    ),
+    BiteSensorDescription(
+        key="bite_rating",
+        translation_key="bite_rating",
+        icon="mdi:hook",
+        device_class=SensorDeviceClass.ENUM,
+        options=[name for _, name in RATINGS],
+        value_fn=lambda d: d.now.rating,
+    ),
+    BiteSensorDescription(
+        key="best_time_today",
+        translation_key="best_time_today",
+        icon="mdi:clock-star-four-points",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        value_fn=lambda d: d.best_today[0] if d.best_today else None,
+        attrs_fn=lambda d: {"index": d.best_today[1] if d.best_today else None},
+    ),
+    BiteSensorDescription(
+        key="pressure_change_3h",
+        translation_key="pressure_change_3h",
+        icon="mdi:gauge",
+        native_unit_of_measurement=UnitOfPressure.HPA,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.pressure_change_3h,
+    ),
+    BiteSensorDescription(
+        key="water_temperature",
+        translation_key="water_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.water_temp,
+        available_fn=lambda d: d.water_temp is not None,
+        attrs_fn=lambda d: {
+            "station": d.water_station.name if d.water_station else None,
+            "measured": d.water_measured,
+            "source": "SYKE (CC BY 4.0)",
+        },
+    ),
+)
+
+
+class KalavahtiBiteSensor(CoordinatorEntity[BiteCoordinator], SensorEntity):
+    """A sensor computed from weather, water and the moon."""
+
+    entity_description: BiteSensorDescription
+    _attr_has_entity_name = True
+    _attr_attribution = (
+        "Weather: Open-Meteo (CC BY 4.0). Water temperature: SYKE (CC BY 4.0)."
+    )
+
+    def __init__(
+        self,
+        coordinator: BiteCoordinator,
+        entry: ConfigEntry,
+        description: BiteSensorDescription,
+    ) -> None:
+        """Initialise for one location."""
+        super().__init__(coordinator)
+        self.entity_description = description
+        self._attr_unique_id = f"{entry.entry_id}_{description.key}"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    @property
+    def available(self) -> bool:
+        """Unavailable without data, or when the factor is missing."""
+        return (
+            super().available
+            and self.coordinator.data is not None
+            and self.entity_description.available_fn(self.coordinator.data)
+        )
+
+    @property
+    def native_value(self) -> Any:
+        """Current value."""
+        return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Details for the card and automations."""
+        return self.entity_description.attrs_fn(self.coordinator.data)

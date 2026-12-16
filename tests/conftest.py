@@ -65,10 +65,58 @@ def rules_payload(**overrides: tuple[str, str]) -> dict:
 
 
 @pytest.fixture(autouse=True)
-def mock_rules_api() -> Generator[AsyncMock]:
+def mock_rules_api(request: pytest.FixtureRequest) -> Generator[AsyncMock | None]:
     """Never hit the network for rules."""
+    if request.node.get_closest_marker("real_clients"):
+        yield None
+        return
     with patch(
         "custom_components.kalavahti.api.SuomenkalatClient.async_get_rules",
         new=AsyncMock(return_value=rules_payload()),
     ) as mock:
         yield mock
+
+
+def make_weather(start_ts: int, hours: int = 96, pressure_step: float = -0.5):
+    """Hourly weather where pressure falls slowly and wind is light."""
+    from custom_components.kalavahti.api import HourlyWeather
+
+    return HourlyWeather(
+        times=[start_ts + 3600 * i for i in range(hours)],
+        pressure=[1010 + pressure_step * i for i in range(hours)],
+        wind_speed=[3.0] * hours,
+        wind_direction=[180.0] * hours,
+        temperature=[-2.0] * hours,
+    )
+
+
+@pytest.fixture(autouse=True)
+def mock_weather_apis(
+    request: pytest.FixtureRequest,
+) -> Generator[dict[str, AsyncMock] | None]:
+    """Never hit Open-Meteo or SYKE."""
+    if request.node.get_closest_marker("real_clients"):
+        yield None
+        return
+    from datetime import UTC, datetime
+
+    from custom_components.kalavahti.api import Station
+
+    start = int(datetime(2026, 12, 15, tzinfo=UTC).timestamp())
+    with (
+        patch(
+            "custom_components.kalavahti.api.OpenMeteoClient.async_get_hourly",
+            new=AsyncMock(return_value=make_weather(start)),
+        ) as weather,
+        patch(
+            "custom_components.kalavahti.api.SykeClient.async_get_stations",
+            new=AsyncMock(
+                return_value=[Station(1658, "Pielinen, Nurmes", 61.52, 24.02)]
+            ),
+        ) as stations,
+        patch(
+            "custom_components.kalavahti.api.SykeClient.async_get_latest",
+            new=AsyncMock(return_value=("2026-12-16T00:00:00", 1.5)),
+        ) as latest,
+    ):
+        yield {"weather": weather, "stations": stations, "latest": latest}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import datetime
 import logging
 from typing import Any
 
@@ -15,7 +16,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .api import Lake, SuomenkalatClient, SuomenkalatError
+from .api import Lake, Station, SuomenkalatClient, SuomenkalatError, SykeClient
 from .const import DOMAIN, LAKES_REFRESH, RESTRICTIONS_URL
 from .rules import RULES_VERIFIED, changed_species
 
@@ -44,6 +45,9 @@ class KalavahtiData:
         self.rules_texts: dict[str, dict[str, str]] = {}
         self.rules_checked: str | None = None
         self.unsub_rules_timer: Callable[[], None] | None = None
+        self._syke = SykeClient(async_get_clientsession(hass))
+        self._stations: list[Station] | None = None
+        self._stations_at: datetime | None = None
 
     async def async_get_lakes(self) -> list[Lake]:
         """Return the lake list from memory, storage or the API."""
@@ -77,6 +81,23 @@ class KalavahtiData:
                 }
             )
             return lakes
+
+    async def async_get_stations(self) -> list[Station]:
+        """SYKE water temperature stations, refreshed weekly. Empty on error."""
+        now = dt_util.utcnow()
+        if (
+            self._stations is not None
+            and self._stations_at
+            and now - self._stations_at < LAKES_REFRESH
+        ):
+            return self._stations
+        try:
+            self._stations = await self._syke.async_get_stations()
+            self._stations_at = now
+        except SuomenkalatError as err:
+            _LOGGER.debug("SYKE stations unavailable: %s", err)
+            return self._stations or []
+        return self._stations
 
     async def async_refresh_rules(self, *_: Any) -> None:
         """Fetch the API's rule texts and flag changes against the coded table.

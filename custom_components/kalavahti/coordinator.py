@@ -1,0 +1,217 @@
+"""Weather, water temperature and bite index for one location."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+import logging
+
+from astral import Observer
+from astral.sun import sun
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import (
+    HourlyWeather,
+    OpenMeteoClient,
+    Station,
+    SuomenkalatError,
+    SykeClient,
+    haversine_km,
+)
+from .biteindex import BiteIndex, Conditions, best_window, compute
+from .const import DOMAIN
+from .data import get_data
+from .solunar import Period, moon_phase, phase_name, solunar_periods
+
+_LOGGER = logging.getLogger(__name__)
+
+UPDATE_INTERVAL = timedelta(minutes=30)
+FORECAST_HOURS = 48
+STATION_MAX_KM = 40
+WATER_MAX_AGE = timedelta(days=3)
+
+
+@dataclass(slots=True)
+class BiteData:
+    """Everything the bite sensors show."""
+
+    now: BiteIndex
+    hourly: list[BiteIndex]
+    best_today: tuple[datetime, int] | None
+    periods: list[Period]
+    moon_phase: str
+    moon_age: float
+    pressure: float | None
+    pressure_change_3h: float | None
+    wind_speed: float | None
+    wind_direction: float | None
+    water_temp: float | None
+    water_station: Station | None
+    water_measured: str | None
+
+
+def _sun_times(
+    lat: float, lon: float, day: date
+) -> tuple[datetime | None, datetime | None]:
+    try:
+        s = sun(Observer(lat, lon), date=day, tzinfo=UTC)
+    except ValueError:
+        return None, None  # polar night or midnight sun
+    return s["sunrise"], s["sunset"]
+
+
+def build_bite_data(
+    weather: HourlyWeather,
+    now: datetime,
+    latitude: float,
+    longitude: float,
+    water: tuple[Station, str, float] | None,
+) -> BiteData:
+    """Pure calculation, easy to test."""
+    hour0 = now.replace(minute=0, second=0, microsecond=0)
+    periods = solunar_periods(
+        hour0 - timedelta(hours=3), FORECAST_HOURS + 6, latitude, longitude
+    )
+    index_by_ts = {ts: i for i, ts in enumerate(weather.times)}
+    sun_cache: dict[date, tuple[datetime | None, datetime | None]] = {}
+
+    water_temp = water[2] if water else None
+
+    def conditions(when: datetime) -> Conditions:
+        i = index_by_ts.get(int(when.timestamp()))
+        pressure = change = wind = None
+        if i is not None:
+            pressure = weather.pressure[i]
+            wind = weather.wind_speed[i]
+            if i >= 3 and pressure is not None and weather.pressure[i - 3] is not None:
+                change = pressure - weather.pressure[i - 3]
+        day = when.date()
+        if day not in sun_cache:
+            sun_cache[day] = _sun_times(latitude, longitude, day)
+        sunrise, sunset = sun_cache[day]
+        return Conditions(
+            when=when,
+            pressure=pressure,
+            pressure_change_3h=change,
+            wind_speed=wind,
+            water_temp=water_temp,
+            sunrise=sunrise,
+            sunset=sunset,
+            periods=periods,
+        )
+
+    # "Now" uses the current hour's weather but the exact time for solunar/light.
+    current = conditions(hour0)
+    current.when = now
+    now_index = compute(current)
+    hourly = [
+        compute(conditions(hour0 + timedelta(hours=h))) for h in range(FORECAST_HOURS)
+    ]
+
+    local_today = dt_util.as_local(now).date()
+    best_today = best_window(
+        hourly, 2, within=lambda b: dt_util.as_local(b.when).date() == local_today
+    ) or best_window(hourly[:24], 2)
+
+    age = moon_phase(now)
+    return BiteData(
+        now=now_index,
+        hourly=hourly,
+        best_today=best_today,
+        periods=[p for p in periods if p.end >= now],
+        moon_phase=phase_name(age),
+        moon_age=round(age * 29.53, 1),
+        pressure=current.pressure,
+        pressure_change_3h=(
+            round(current.pressure_change_3h, 1)
+            if current.pressure_change_3h is not None
+            else None
+        ),
+        wind_speed=current.wind_speed,
+        wind_direction=(
+            weather.wind_direction[index_by_ts[int(hour0.timestamp())]]
+            if int(hour0.timestamp()) in index_by_ts
+            else None
+        ),
+        water_temp=water_temp,
+        water_station=water[0] if water else None,
+        water_measured=water[1] if water else None,
+    )
+
+
+class BiteCoordinator(DataUpdateCoordinator[BiteData]):
+    """Fetch weather and water data every 30 minutes."""
+
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Initialise for one location."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} {entry.title}",
+            update_interval=UPDATE_INTERVAL,
+        )
+        session = async_get_clientsession(hass)
+        self.weather_client = OpenMeteoClient(session)
+        self.syke_client = SykeClient(session)
+        self.latitude: float = entry.data[CONF_LATITUDE]
+        self.longitude: float = entry.data[CONF_LONGITUDE]
+        self._station: Station | None = None
+        self._station_resolved = False
+
+    async def _async_station(self) -> Station | None:
+        if self._station_resolved:
+            return self._station
+        stations = await get_data(self.hass).async_get_stations()
+        if stations:
+            nearest = min(
+                stations,
+                key=lambda s: haversine_km(
+                    self.latitude, self.longitude, s.latitude, s.longitude
+                ),
+            )
+            km = haversine_km(
+                self.latitude, self.longitude, nearest.latitude, nearest.longitude
+            )
+            self._station = nearest if km <= STATION_MAX_KM else None
+            self._station_resolved = True
+        return self._station
+
+    async def _async_water(self) -> tuple[Station, str, float] | None:
+        try:
+            station = await self._async_station()
+            if station is None:
+                return None
+            latest = await self.syke_client.async_get_latest(station.id)
+        except SuomenkalatError as err:
+            _LOGGER.debug("Water temperature unavailable: %s", err)
+            return None
+        if latest is None:
+            return None
+        measured, temp = latest
+        when = dt_util.parse_datetime(measured)
+        if when is not None:
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            if dt_util.utcnow() - when > WATER_MAX_AGE:
+                return None  # e.g. no measurements under ice
+        return station, measured, temp
+
+    async def _async_update_data(self) -> BiteData:
+        try:
+            weather = await self.weather_client.async_get_hourly(
+                self.latitude, self.longitude
+            )
+        except SuomenkalatError as err:
+            raise UpdateFailed(str(err)) from err
+        water = await self._async_water()
+        return build_bite_data(
+            weather, dt_util.utcnow(), self.latitude, self.longitude, water
+        )

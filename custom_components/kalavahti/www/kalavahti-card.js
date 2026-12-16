@@ -6,8 +6,9 @@
  *   entity: sensor.mokki_rauhoitetut_lajit_tanaan   # any Kalavahti sensor of the location
  *   title: Mökki          # optional, defaults to the location name
  *   show_sizes: true      # optional
+ *   show_bite: true       # optional: bite index, 48 h forecast and solunar
  */
-const CARD_VERSION = "0.1.0";
+const CARD_VERSION = "0.2.0";
 
 const fmtDate = (iso, lang) => {
   if (!iso) return "";
@@ -20,7 +21,7 @@ class KalavahtiCard extends HTMLElement {
     if (!config || !config.entity) {
       throw new Error("Anna entity: jokin Kalavahdin sensori (esim. rauhoitetut lajit)");
     }
-    this._config = { show_sizes: true, ...config };
+    this._config = { show_sizes: true, show_bite: true, ...config };
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._render();
   }
@@ -51,7 +52,9 @@ class KalavahtiCard extends HTMLElement {
       if (ent.platform !== "kalavahti" || ent.device_id !== deviceId) continue;
       const st = hass.states[id];
       if (!st) continue;
-      if ("species" in st.attributes) out.protected = st;
+      if ("forecast" in st.attributes) out.bite = st;
+      else if ("station" in st.attributes) out.water = st;
+      else if ("species" in st.attributes) out.protected = st;
       else if ("sizes" in st.attributes) out.sizes = st;
       else if (st.attributes.device_class === "date") out.next = st;
     }
@@ -62,6 +65,54 @@ class KalavahtiCard extends HTMLElement {
     return String(value ?? "").replace(/[&<>"']/g, (c) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
     })[c]);
+  }
+
+  _bite(out, lang) {
+    const e = (v) => this._esc(v);
+    const st = out.bite;
+    if (!st || st.state === "unavailable" || st.state === "unknown") {
+      return `<div class="note">Syönti-indeksi ei ole saatavilla juuri nyt.</div>`;
+    }
+    const a = st.attributes;
+    const words = { poor: "Huono", fair: "Kohtalainen", good: "Hyvä", excellent: "Erinomainen" };
+    const color = (v) => v >= 70 ? "var(--success-color, #2e7d32)" : v >= 50 ? "#7cb342"
+      : v >= 30 ? "var(--warning-color, #f9a825)" : "var(--error-color, #c62828)";
+    const time = (iso) => iso ? new Date(iso).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" }) : "";
+    const value = Number(st.state);
+
+    // 48 h forecast as bars
+    const fc = a.forecast || [];
+    const w = 288, h = 44, bw = w / Math.max(fc.length, 1);
+    const bars = fc.map((p, i) => {
+      const bh = Math.max(2, (p.index / 100) * h);
+      return `<rect x="${(i * bw).toFixed(1)}" y="${(h - bh).toFixed(1)}" width="${(bw - 1).toFixed(1)}"
+        height="${bh.toFixed(1)}" fill="${color(p.index)}"><title>${e(time(p.time))} ${e(p.index)}</title></rect>`;
+    }).join("");
+    const midnight = fc.findIndex((p, i) => i > 0 && new Date(p.time).getHours() === 0);
+    const mark = midnight > 0 ? `<line x1="${midnight * bw}" x2="${midnight * bw}" y1="0" y2="${h}"
+      stroke="var(--divider-color)" stroke-dasharray="2 2"/>` : "";
+
+    const best = a.best_today_start
+      ? `<div>⭐ Paras aika: <b>${e(time(a.best_today_start))}</b> (${e(a.best_today_index)})</div>` : "";
+    const next = (a.solunar || []).slice(0, 3).map((p) =>
+      `<span class="chip ${p.kind}">${p.kind === "major" ? "🌕" : "🌙"} ${e(time(p.start))}–${e(time(p.end))}</span>`).join("");
+    const water = out.water && out.water.state !== "unavailable"
+      ? ` · 💧 ${e(out.water.state)} °C` : "";
+    const trend = a.pressure_change_3h != null
+      ? ` · ${a.pressure_change_3h < 0 ? "↘" : a.pressure_change_3h > 0 ? "↗" : "→"} ${e(a.pressure_change_3h)} hPa/3 h` : "";
+    const wind = a.wind_speed != null ? ` · 💨 ${e(a.wind_speed)} m/s` : "";
+
+    return `
+      <div class="bite">
+        <div class="gauge" style="--c:${color(value)};--v:${value}"><span>${e(value)}</span></div>
+        <div>
+          <div class="rating" style="color:${color(value)}">${e(words[a.rating] || a.rating)}</div>
+          <div class="meta">Syönti-indeksi${trend}${wind}${water}</div>
+          ${best}
+        </div>
+      </div>
+      <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="spark">${mark}${bars}</svg>
+      <div class="chips">${next}</div>`;
   }
 
   _render() {
@@ -99,7 +150,8 @@ class KalavahtiCard extends HTMLElement {
       const notes = Object.values(out.protected.attributes.notes || {}).flat()
         .map((n) => `<div class="note">ℹ️ ${e(n)}</div>`).join("");
 
-      body = `<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
+      const bite = this._config.show_bite && out.bite ? this._bite(out, lang) : "";
+      body = `${bite}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
     }
 
     this.shadowRoot.innerHTML = `
@@ -118,6 +170,17 @@ class KalavahtiCard extends HTMLElement {
         .next { margin-top: 10px; }
         .note { font-size: 0.85em; margin-top: 6px; }
         .footer { margin-top: 12px; font-size: 0.8em; }
+        .bite { display: flex; gap: 14px; align-items: center; margin-bottom: 6px; }
+        .gauge { width: 56px; height: 56px; border-radius: 50%; flex: none; display: grid; place-items: center;
+                 background: conic-gradient(var(--c) calc(var(--v) * 1%), var(--divider-color) 0); }
+        .gauge span { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+                      background: var(--card-background-color, #fff); font-weight: 600; }
+        .rating { font-size: 1.15em; font-weight: 600; }
+        .meta { color: var(--secondary-text-color); font-size: 0.85em; }
+        .spark { width: 100%; height: 44px; display: block; margin: 6px 0 4px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+        .chip { font-size: 0.8em; padding: 2px 8px; border-radius: 10px; background: var(--secondary-background-color); }
+        .chip.major { font-weight: 600; }
         a { color: var(--primary-color); }
       </style>
       <ha-card>
@@ -125,7 +188,7 @@ class KalavahtiCard extends HTMLElement {
         ${body}
         <div class="footer">Valtakunnalliset säännöt · Tarkista alueelliset rajoitukset:
           <a href="https://kalastusrajoitus.fi/" target="_blank" rel="noopener">kalastusrajoitus.fi</a>
-          · Data: Suomenkalat.fi (CC BY 4.0)
+          · Data: Suomenkalat.fi, Open-Meteo, SYKE (CC BY 4.0)
         </div>
       </ha-card>`;
   }

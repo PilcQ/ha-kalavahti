@@ -138,3 +138,152 @@ class SuomenkalatClient:
     async def async_get_rules(self) -> dict[str, Any]:
         """Return the national size limits and closed seasons with metadata."""
         return await self._get("saannot")
+
+
+# --- Weather: Open-Meteo (no key, CC BY 4.0) ---------------------------------
+
+OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
+
+
+@dataclass(frozen=True, slots=True)
+class HourlyWeather:
+    """Hourly weather series, timestamps in UTC seconds."""
+
+    times: list[int]
+    pressure: list[float | None]  # surface pressure, hPa
+    wind_speed: list[float | None]  # m/s
+    wind_direction: list[float | None]  # degrees
+    temperature: list[float | None]  # °C
+
+
+class OpenMeteoClient:
+    """Fetch hourly weather for a point."""
+
+    def __init__(self, session: aiohttp.ClientSession) -> None:
+        """Initialise with Home Assistant's shared session."""
+        self._session = session
+
+    async def async_get_hourly(
+        self, latitude: float, longitude: float
+    ) -> HourlyWeather:
+        """Yesterday, today and tomorrow, hour by hour."""
+        params = {
+            "latitude": f"{latitude:.4f}",
+            "longitude": f"{longitude:.4f}",
+            "hourly": "surface_pressure,wind_speed_10m,wind_direction_10m,temperature_2m",
+            "wind_speed_unit": "ms",
+            "timeformat": "unixtime",
+            "timezone": "UTC",
+            "past_days": "1",
+            "forecast_days": "3",
+        }
+        try:
+            async with self._session.get(
+                OPEN_METEO_URL, params=params, timeout=REQUEST_TIMEOUT
+            ) as resp:
+                resp.raise_for_status()
+                payload = await resp.json(content_type=None)
+            hourly = payload["hourly"]
+            return HourlyWeather(
+                times=[int(t) for t in hourly["time"]],
+                pressure=list(hourly["surface_pressure"]),
+                wind_speed=list(hourly["wind_speed_10m"]),
+                wind_direction=list(hourly["wind_direction_10m"]),
+                temperature=list(hourly["temperature_2m"]),
+            )
+        except (
+            aiohttp.ClientError,
+            TimeoutError,
+            ValueError,
+            KeyError,
+            TypeError,
+        ) as err:
+            raise SuomenkalatError(f"Open-Meteo request failed: {err}") from err
+
+
+# --- Water temperature: SYKE hydrology API (CC BY 4.0) -----------------------
+
+SYKE_URL = "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata"
+SUURE_SURFACE_WATER_TEMP = 11
+
+
+@dataclass(frozen=True, slots=True)
+class Station:
+    """A SYKE surface water temperature station."""
+
+    id: int
+    name: str
+    latitude: float
+    longitude: float
+
+
+def ddmmss_to_degrees(value: Any) -> float:
+    """SYKE gives coordinates as DDMMSS integers, e.g. 633838 = 63°38'38"."""
+    v = int(value)
+    return v // 10000 + (v // 100 % 100) / 60 + (v % 100) / 3600
+
+
+class SykeClient:
+    """Surface water temperatures from SYKE."""
+
+    def __init__(self, session: aiohttp.ClientSession) -> None:
+        """Initialise with Home Assistant's shared session."""
+        self._session = session
+
+    async def _get(self, path: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        url = f"{SYKE_URL}/{path}"
+        rows: list[dict[str, Any]] = []
+        try:
+            while url:
+                async with self._session.get(
+                    url, params=params, timeout=REQUEST_TIMEOUT
+                ) as resp:
+                    resp.raise_for_status()
+                    payload = await resp.json(content_type=None)
+                rows.extend(payload.get("value", []))
+                url = payload.get("odata.nextLink") or ""
+                params = {}
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise SuomenkalatError(f"SYKE request failed: {err}") from err
+        return rows
+
+    async def async_get_stations(self) -> list[Station]:
+        """Every station that measures surface water temperature."""
+        rows = await self._get(
+            "Paikka",
+            {
+                "$filter": f"Suure_Id eq {SUURE_SURFACE_WATER_TEMP}",
+                "$select": "Paikka_Id,Nimi,KoordLat,KoordLong",
+            },
+        )
+        stations: list[Station] = []
+        for row in rows:
+            try:
+                stations.append(
+                    Station(
+                        id=int(row["Paikka_Id"]),
+                        name=str(row["Nimi"]),
+                        latitude=ddmmss_to_degrees(row["KoordLat"]),
+                        longitude=ddmmss_to_degrees(row["KoordLong"]),
+                    )
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+        return stations
+
+    async def async_get_latest(self, station_id: int) -> tuple[str, float] | None:
+        """Latest (time, °C) for a station, or None."""
+        rows = await self._get(
+            "LampoPintavesi",
+            {
+                "$filter": f"Paikka_Id eq {int(station_id)}",
+                "$orderby": "Aika desc",
+                "$top": "1",
+            },
+        )
+        if not rows:
+            return None
+        try:
+            return str(rows[0]["Aika"]), float(rows[0]["Arvo"])
+        except (KeyError, TypeError, ValueError):
+            return None

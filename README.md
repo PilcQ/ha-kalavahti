@@ -35,7 +35,7 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 📍 Kalapaikat: koti, järvi nimellä haettuna tai mikä tahansa paikka kartalta (esim. mökki) | ✅ v0.1 |
 | 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ v0.1 |
 | 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ v0.1 |
-| 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | 🚧 v0.2 |
+| 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ v0.2 |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | 🚧 v1.0 |
 
 Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoitukset ja osakaskuntien säännöt ovat usein tiukempia. Tarkista ne aina osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/).
@@ -77,7 +77,27 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Alamitat** | lajien määrä | `sizes` (laji, cm, huomautus), `summary` esim. "Kuha 42 cm, Lohi 60 cm" |
 | **Seuraava sääntömuutos** | päivämäärä | Päivä, jolloin jokin rauhoitus alkaa tai päättyy |
 
+| **Syönti-indeksi** | 0–100 % | `rating`, `scores` (tekijäkohtaiset pisteet), `forecast` (48 h tunneittain), `solunar` (jaksot), `best_today_start`, `moon_phase`, `pressure_change_3h`, `wind_speed` |
+| **Kalastuskeli** | huono / kohtalainen / hyvä / erinomainen | |
+| **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
+| **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
+| **Painemuutos (3 h)** | hPa | diagnostiikka |
+
 Säännöt lasketaan uudelleen joka yö keskiyöllä. Ne riippuvat paikan leveyspiiristä (63°30′, 64° ja 67°), vesityypistä (järvi, joki tai meri), Vuoksen vesistöstä ja Inarijärvestä.
+
+### Miten syönti-indeksi lasketaan
+
+Indeksi on läpinäkyvä nyrkkisääntömalli. Siinä jokainen tekijä saa pisteet 0–100, ja indeksi on niiden painotettu keskiarvo:
+
+| Tekijä | Paino | Parhaimmillaan |
+|---|---|---|
+| Ilmanpaineen muutos 3 h | 35 % | hitaasti laskeva (−0,5…−3 hPa) |
+| Solunar | 25 % | suuri jakso (kuu ylhäällä tai alhaalla ±1 h), lähellä uutta kuuta tai täysikuuta |
+| Tuuli | 15 % | 1–6 m/s |
+| Valo | 15 % | auringonnousu ja -lasku ±1,5 h |
+| Veden lämpötila | 10 % | 10–18 °C |
+
+Jos jokin tekijä puuttuu, esimerkiksi veden lämpötila jääpeitteen aikana, muiden painot skaalataan uudelleen. Solunar-jaksot ja kuun vaihe lasketaan paikallisesti ilman ulkoista palvelua. Sää päivitetään 30 minuutin välein.
 
 **Miten säännöt pysyvät ajan tasalla:** Suomenkalat.fi julkaisee säännöt tekstinä, joten Kalavahdissa on niistä rakenteinen taulukko. Kalavahti vertaa sitä rajapinnan tekstiin kahdesti päivässä. Jos lähteen teksti muuttuu, Home Assistant näyttää korjausilmoituksen, jossa kerrotaan, minkä lajien säännöt muuttuivat.
 
@@ -102,16 +122,20 @@ type: custom:kalavahti-card
 entity: sensor.mokki_rauhoitetut_lajit_tanaan
 # title: Mökki        # oletuksena paikan nimi
 # show_sizes: false   # piilota alamitat
+# show_bite: false    # piilota syönti-indeksi
 ```
+
+Kortti näyttää syönti-indeksin mittarina, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat.
 
 ## In English
 
-Kalavahti shows, for each of your fishing spots in Finland, which species are protected today, the minimum sizes, a bite index and whether a fishing restriction area applies. Add it under **Settings → Devices & services → Add integration → Kalavahti**. The dashboard card is bundled with the integration.
+Kalavahti shows, for each of your fishing spots in Finland, which species are protected today, the minimum sizes, a bite index (pressure trend, solunar, wind, light and water temperature) and whether a fishing restriction area applies. Add it under **Settings → Devices & services → Add integration → Kalavahti**. The dashboard card is bundled with the integration.
 
 ## Tietolähteet
 
 - [Suomenkalat.fi](https://suomenkalat.fi/api/): pyyntimitat, rauhoitusajat ja järvet (CC BY 4.0)
-- SYKE, Järvirekisteri (CC BY 4.0)
+- SYKE, Järvirekisteri ja Hydrologiarajapinta: veden lämpötila (CC BY 4.0)
+- [Open-Meteo](https://open-meteo.com/): ilmanpaine ja tuuli (CC BY 4.0)
 - Valtioneuvoston asetus kalastuksesta (1360/2015)
 
 Data haetaan harvoin ja tallennetaan välimuistiin: järvilista kerran viikossa ja säännöt kahdesti päivässä.

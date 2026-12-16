@@ -87,6 +87,27 @@
       },
       "next_rule_change": {
         "name": "Seuraava sääntömuutos"
+      },
+      "bite_index": {
+        "name": "Syönti-indeksi"
+      },
+      "bite_rating": {
+        "name": "Kalastuskeli",
+        "state": {
+          "poor": "Huono",
+          "fair": "Kohtalainen",
+          "good": "Hyvä",
+          "excellent": "Erinomainen"
+        }
+      },
+      "best_time_today": {
+        "name": "Paras aika tänään"
+      },
+      "pressure_change_3h": {
+        "name": "Painemuutos (3 h)"
+      },
+      "water_temperature": {
+        "name": "Veden lämpötila"
       }
     }
   },
