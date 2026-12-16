@@ -1,6 +1,10 @@
 name: Release
 
+# Push a tag vX.Y.Z to publish a release (notes from .github/release-notes/vX.Y.Z.md),
+# or publish a release by hand in GitHub: either way the zip is attached.
 on:
+  push:
+    tags: ["v*"]
   release:
     types: [published]
 
@@ -22,7 +26,18 @@ jobs:
           fi
       - name: Zip the integration
         run: cd custom_components/kalavahti && zip -r "$GITHUB_WORKSPACE/kalavahti.zip" . -x '__pycache__/*'
-      - name: Attach to the release
+      - name: Create the release from the tag
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$NOTES" ]; then ARGS=(--notes-file "$NOTES"); else ARGS=(--generate-notes); fi
+          PRE=""
+          case "$GITHUB_REF_NAME" in *-*) PRE="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" kalavahti.zip --title "$GITHUB_REF_NAME" --verify-tag $PRE "${ARGS[@]}"
+      - name: Attach to a release published by hand
+        if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" kalavahti.zip --clobber
