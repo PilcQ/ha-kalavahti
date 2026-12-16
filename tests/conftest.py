@@ -120,3 +120,48 @@ def mock_weather_apis(
         ) as latest,
     ):
         yield {"weather": weather, "stations": stations, "latest": latest}
+
+
+SQUARE = {
+    "type": "Polygon",
+    "coordinates": [
+        [[23.9, 61.4], [24.1, 61.4], [24.1, 61.6], [23.9, 61.6], [23.9, 61.4]]
+    ],
+}
+RESTRICTION_GEOJSON = {
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "kalastusrajoitus.1",
+            "geometry": SQUARE,
+            "properties": {
+                "nimi": "Koskialue",
+                "rajoitustyyppi": "Kalastuskielto",
+                "kuvaus": "Kalastus kielletty ympäri vuoden",
+                "voimassa_alku": "2020-01-01",
+                "voimassa_loppu": "2030-12-31",
+                "url": "https://kalastusrajoitus.fi/1",
+            },
+        }
+    ],
+}
+
+
+@pytest.fixture(autouse=True)
+def mock_restrictions_api(
+    request: pytest.FixtureRequest,
+) -> Generator[AsyncMock | None]:
+    """Never hit the WFS; the default point (61.5, 24.0) is inside one area."""
+    if request.node.get_closest_marker("real_clients"):
+        yield None
+        return
+    from custom_components.kalavahti.restrictions import parse_features
+
+    async def fake(lat: float, lon: float, km: float = 2.0):
+        return parse_features(RESTRICTION_GEOJSON, lat, lon)
+
+    with patch(
+        "custom_components.kalavahti.restrictions.RestrictionClient.async_get",
+        new=AsyncMock(side_effect=fake),
+    ) as mock:
+        yield mock

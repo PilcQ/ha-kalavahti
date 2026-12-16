@@ -140,7 +140,7 @@ async def async_setup_entry(
     """Create the rule sensors for a location."""
     entities: list[SensorEntity] = [KalavahtiRuleSensor(entry, d) for d in SENSORS]
     entities.extend(
-        KalavahtiBiteSensor(entry.runtime_data, entry, d) for d in BITE_SENSORS
+        KalavahtiBiteSensor(entry.runtime_data.bite, entry, d) for d in BITE_SENSORS
     )
     async_add_entities(entities)
 

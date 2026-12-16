@@ -1,0 +1,66 @@
+"""Restriction area binary sensor for one fishing location."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN, RESTRICTIONS_URL
+from .coordinator import RestrictionCoordinator
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Create the restriction sensor for a location."""
+    async_add_entities([RestrictionSensor(entry.runtime_data.restrictions, entry)])
+
+
+class RestrictionSensor(CoordinatorEntity[RestrictionCoordinator], BinarySensorEntity):
+    """On when the location lies inside an active restriction area."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "restriction_area"
+    _attr_attribution = "Kalastusrajoitus.fi, Maa- ja metsätalousministeriö (CC BY 4.0)"
+
+    def __init__(self, coordinator: RestrictionCoordinator, entry: ConfigEntry) -> None:
+        """Initialise for one location."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_restriction_area"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    def _active(self) -> list:
+        today = dt_util.now().date()
+        return [r for r in self.coordinator.data or [] if r.active(today)]
+
+    @property
+    def is_on(self) -> bool | None:
+        """Inside at least one active restriction area."""
+        if self.coordinator.data is None:
+            return None
+        return any(r.inside for r in self._active())
+
+    @property
+    def icon(self) -> str:
+        """Icon follows the state."""
+        return "mdi:fish-off" if self.is_on else "mdi:map-marker-check"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Areas covering the location and those within 2 km."""
+        active = self._active()
+        return {
+            "restrictions": [r.as_dict() for r in active if r.inside],
+            "nearby": [r.as_dict() for r in active if not r.inside][:20],
+            "nearby_count": sum(1 for r in active if not r.inside),
+            "check_also": RESTRICTIONS_URL,
+        }

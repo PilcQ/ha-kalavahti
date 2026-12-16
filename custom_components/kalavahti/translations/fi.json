@@ -109,6 +109,11 @@
       "water_temperature": {
         "name": "Veden lämpötila"
       }
+    },
+    "binary_sensor": {
+      "restriction_area": {
+        "name": "Kalastusrajoitusalue"
+      }
     }
   },
   "issues": {

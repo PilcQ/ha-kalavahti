@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
@@ -10,15 +12,24 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, RULES_REFRESH
-from .coordinator import BiteCoordinator
+from .coordinator import BiteCoordinator, RestrictionCoordinator
 from .data import get_data
 from .frontend import async_register_card
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
-PLATFORMS: list[Platform] = [Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
 
-type KalavahtiConfigEntry = ConfigEntry[BiteCoordinator]
+
+@dataclass(slots=True)
+class KalavahtiRuntime:
+    """Per-location coordinators."""
+
+    bite: BiteCoordinator
+    restrictions: RestrictionCoordinator
+
+
+type KalavahtiConfigEntry = ConfigEntry[KalavahtiRuntime]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -41,9 +52,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) ->
         )
 
     # Rules work offline; a weather outage only makes the bite sensors unavailable.
-    coordinator = BiteCoordinator(hass, entry)
-    await coordinator.async_refresh()
-    entry.runtime_data = coordinator
+    bite = BiteCoordinator(hass, entry)
+    restrictions = RestrictionCoordinator(hass, entry)
+    await bite.async_refresh()
+    await restrictions.async_refresh()
+    entry.runtime_data = KalavahtiRuntime(bite, restrictions)
 
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

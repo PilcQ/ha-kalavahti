@@ -109,6 +109,11 @@
       "water_temperature": {
         "name": "Water temperature"
       }
+    },
+    "binary_sensor": {
+      "restriction_area": {
+        "name": "Fishing restriction area"
+      }
     }
   },
   "issues": {

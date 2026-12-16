@@ -7,8 +7,9 @@
  *   title: Mökki          # optional, defaults to the location name
  *   show_sizes: true      # optional
  *   show_bite: true       # optional: bite index, 48 h forecast and solunar
+ *   show_restrictions: true  # optional: restriction areas from kalastusrajoitus.fi
  */
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.3.0";
 
 const fmtDate = (iso, lang) => {
   if (!iso) return "";
@@ -21,7 +22,7 @@ class KalavahtiCard extends HTMLElement {
     if (!config || !config.entity) {
       throw new Error("Anna entity: jokin Kalavahdin sensori (esim. rauhoitetut lajit)");
     }
-    this._config = { show_sizes: true, show_bite: true, ...config };
+    this._config = { show_sizes: true, show_bite: true, show_restrictions: true, ...config };
     if (!this.shadowRoot) this.attachShadow({ mode: "open" });
     this._render();
   }
@@ -52,7 +53,8 @@ class KalavahtiCard extends HTMLElement {
       if (ent.platform !== "kalavahti" || ent.device_id !== deviceId) continue;
       const st = hass.states[id];
       if (!st) continue;
-      if ("forecast" in st.attributes) out.bite = st;
+      if ("nearby_count" in st.attributes) out.restriction = st;
+      else if ("forecast" in st.attributes) out.bite = st;
       else if ("station" in st.attributes) out.water = st;
       else if ("species" in st.attributes) out.protected = st;
       else if ("sizes" in st.attributes) out.sizes = st;
@@ -115,6 +117,21 @@ class KalavahtiCard extends HTMLElement {
       <div class="chips">${next}</div>`;
   }
 
+  _restrictions(st, lang) {
+    const e = (v) => this._esc(v);
+    if (st.state === "unavailable" || st.state === "unknown") return "";
+    const a = st.attributes;
+    const item = (r) => `<li><span class="name">${r.url
+      ? `<a href="${e(r.url)}" target="_blank" rel="noopener">${e(r.title)}</a>` : e(r.title)}${r.type && r.type !== r.title
+      ? ` <small>${e(r.type)}</small>` : ""}${r.text ? `<br><small>${e(r.text)}</small>` : ""}</span>
+      <span class="until">${r.valid_to ? `→ ${e(fmtDate(r.valid_to, lang))}` : ""}</span></li>`;
+    const near = a.nearby_count ? `<div class="note">📍 ${e(a.nearby_count)} rajoitusaluetta 2 km:n säteellä</div>` : "";
+    if (st.state === "on") {
+      return `<div class="alert"><b>⚠️ Paikka on kalastusrajoitusalueella</b><ul>${(a.restrictions || []).map(item).join("")}</ul></div>${near}`;
+    }
+    return `<div class="okline">✅ Ei rajoitusalueita paikan kohdalla</div>${near}`;
+  }
+
   _render() {
     if (!this.shadowRoot || !this._config || !this._hass) return;
     const hass = this._hass;
@@ -151,7 +168,8 @@ class KalavahtiCard extends HTMLElement {
         .map((n) => `<div class="note">ℹ️ ${e(n)}</div>`).join("");
 
       const bite = this._config.show_bite && out.bite ? this._bite(out, lang) : "";
-      body = `${bite}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
+      const restr = this._config.show_restrictions && out.restriction ? this._restrictions(out.restriction, lang) : "";
+      body = `${bite}${restr}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
     }
 
     this.shadowRoot.innerHTML = `
@@ -181,6 +199,10 @@ class KalavahtiCard extends HTMLElement {
         .chips { display: flex; flex-wrap: wrap; gap: 6px; }
         .chip { font-size: 0.8em; padding: 2px 8px; border-radius: 10px; background: var(--secondary-background-color); }
         .chip.major { font-weight: 600; }
+        .alert { margin-top: 10px; padding: 8px 10px; border-radius: 8px;
+                 background: rgba(198, 40, 40, 0.1); border-left: 4px solid var(--error-color, #c62828); }
+        .alert li { border-bottom-color: rgba(198, 40, 40, 0.2); }
+        .okline { margin-top: 10px; color: var(--success-color, #2e7d32); }
         a { color: var(--primary-color); }
       </style>
       <ha-card>

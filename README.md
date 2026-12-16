@@ -36,7 +36,7 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ v0.1 |
 | 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ v0.1 |
 | 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ v0.2 |
-| 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | 🚧 v1.0 |
+| 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ v0.3 |
 
 Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoitukset ja osakaskuntien säännöt ovat usein tiukempia. Tarkista ne aina osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/).
 
@@ -82,6 +82,7 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
 | **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
 | **Painemuutos (3 h)** | hPa | diagnostiikka |
+| **Kalastusrajoitusalue** (binary) | päällä, jos paikka on voimassa olevalla rajoitusalueella | `restrictions` (nimi, tyyppi, kuvaus, linkki, voimassaolo), `nearby` ja `nearby_count` (alueet 2 km:n säteellä) |
 
 Säännöt lasketaan uudelleen joka yö keskiyöllä. Ne riippuvat paikan leveyspiiristä (63°30′, 64° ja 67°), vesityypistä (järvi, joki tai meri), Vuoksen vesistöstä ja Inarijärvestä.
 
@@ -123,9 +124,10 @@ entity: sensor.mokki_rauhoitetut_lajit_tanaan
 # title: Mökki        # oletuksena paikan nimi
 # show_sizes: false   # piilota alamitat
 # show_bite: false    # piilota syönti-indeksi
+# show_restrictions: false  # piilota rajoitusalueet
 ```
 
-Kortti näyttää syönti-indeksin mittarina, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat.
+Kortti näyttää syönti-indeksin mittarina, varoituksen jos paikka on rajoitusalueella, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat.
 
 ## In English
 
@@ -136,9 +138,10 @@ Kalavahti shows, for each of your fishing spots in Finland, which species are pr
 - [Suomenkalat.fi](https://suomenkalat.fi/api/): pyyntimitat, rauhoitusajat ja järvet (CC BY 4.0)
 - SYKE, Järvirekisteri ja Hydrologiarajapinta: veden lämpötila (CC BY 4.0)
 - [Open-Meteo](https://open-meteo.com/): ilmanpaine ja tuuli (CC BY 4.0)
+- [Kalastusrajoitus.fi](https://kalastusrajoitus.fi/), Maa- ja metsätalousministeriö: rajoitusalueet WFS-rajapinnasta (CC BY 4.0)
 - Valtioneuvoston asetus kalastuksesta (1360/2015)
 
-Data haetaan harvoin ja tallennetaan välimuistiin: järvilista kerran viikossa ja säännöt kahdesti päivässä.
+Data haetaan harvoin ja tallennetaan välimuistiin: järvilista kerran viikossa, säännöt ja rajoitusalueet kahdesti päivässä ja sää puolen tunnin välein.
 
 ## Kehitys
 

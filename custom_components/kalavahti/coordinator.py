@@ -26,6 +26,7 @@ from .api import (
 from .biteindex import BiteIndex, Conditions, best_window, compute
 from .const import DOMAIN
 from .data import get_data
+from .restrictions import Restriction, RestrictionClient
 from .solunar import Period, moon_phase, phase_name, solunar_periods
 
 _LOGGER = logging.getLogger(__name__)
@@ -215,3 +216,33 @@ class BiteCoordinator(DataUpdateCoordinator[BiteData]):
         return build_bite_data(
             weather, dt_util.utcnow(), self.latitude, self.longitude, water
         )
+
+
+# --- Restriction areas ----------------------------------------------------------
+
+RESTRICTIONS_INTERVAL = timedelta(hours=12)
+
+
+class RestrictionCoordinator(DataUpdateCoordinator[list[Restriction]]):
+    """Restriction areas around a location, refreshed twice a day."""
+
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Initialise for one location."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} restrictions {entry.title}",
+            update_interval=RESTRICTIONS_INTERVAL,
+        )
+        self.client = RestrictionClient(async_get_clientsession(hass))
+        self.latitude: float = entry.data[CONF_LATITUDE]
+        self.longitude: float = entry.data[CONF_LONGITUDE]
+
+    async def _async_update_data(self) -> list[Restriction]:
+        try:
+            return await self.client.async_get(self.latitude, self.longitude)
+        except SuomenkalatError as err:
+            raise UpdateFailed(str(err)) from err
