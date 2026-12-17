@@ -45,6 +45,9 @@ from .coordinator import BiteCoordinator, BiteData
 from .data import SIGNAL_RULES_UPDATED, KalavahtiData, get_data
 from .rules import RULES_VERIFIED, Evaluation, Place, evaluate
 
+# The coordinators fetch the data for all entities.
+PARALLEL_UPDATES = 0
+
 
 @dataclass(frozen=True, kw_only=True)
 class KalavahtiSensorDescription(SensorEntityDescription):
