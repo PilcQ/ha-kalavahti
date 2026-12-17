@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.config_entries import (
+    SOURCE_RECONFIGURE,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -111,6 +112,15 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="user", menu_options=[SOURCE_HOME, SOURCE_LAKE, SOURCE_PLACE]
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Move an existing location to another lake or place."""
+        return self.async_show_menu(
+            step_id="reconfigure",
+            menu_options=[SOURCE_HOME, SOURCE_LAKE, SOURCE_PLACE],
+        )
+
     async def async_step_home(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -132,17 +142,22 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
             self._longitude = user_input[CONF_LOCATION][CONF_LONGITUDE]
             return await self.async_step_pick_lake()
 
+        name: Any = vol.UNDEFINED
+        latitude = self.hass.config.latitude
+        longitude = self.hass.config.longitude
+        if self.source == SOURCE_RECONFIGURE:
+            entry = self._get_reconfigure_entry()
+            name = entry.title
+            latitude = entry.data[CONF_LATITUDE]
+            longitude = entry.data[CONF_LONGITUDE]
         return self.async_show_form(
             step_id="place",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_NAME): TextSelector(),
+                    vol.Required(CONF_NAME, default=name): TextSelector(),
                     vol.Required(
                         CONF_LOCATION,
-                        default={
-                            CONF_LATITUDE: self.hass.config.latitude,
-                            CONF_LONGITUDE: self.hass.config.longitude,
-                        },
+                        default={CONF_LATITUDE: latitude, CONF_LONGITUDE: longitude},
                     ): LocationSelector(),
                 }
             ),
@@ -257,14 +272,18 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Name the location and describe the water."""
         assert self._latitude is not None and self._longitude is not None
+        unique = (
+            self._lake.key
+            if self._lake
+            else f"{self._latitude:.4f},{self._longitude:.4f}"
+        )
+        entry = (
+            self._get_reconfigure_entry() if self.source == SOURCE_RECONFIGURE else None
+        )
         if user_input is not None:
-            unique = (
-                self._lake.key
-                if self._lake
-                else f"{self._latitude:.4f},{self._longitude:.4f}"
-            )
             await self.async_set_unique_id(unique)
-            self._abort_if_unique_id_configured()
+            if entry is None or entry.unique_id != unique:
+                self._abort_if_unique_id_configured()
             data = {
                 CONF_SOURCE_TYPE: self._source_type,
                 CONF_NAME: user_input[CONF_NAME],
@@ -277,17 +296,35 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_WATER_TYPE: user_input[CONF_WATER_TYPE],
                 CONF_VUOKSI: user_input[CONF_VUOKSI],
             }
+            if entry is not None:
+                self.hass.config_entries.async_update_entry(
+                    entry,
+                    unique_id=unique,
+                    title=user_input[CONF_NAME],
+                    data=data,
+                    options=options,
+                )
+                # A loaded entry reloads itself through its update listener.
+                if not entry.update_listeners:
+                    self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                return self.async_abort(reason="reconfigure_successful")
             return self.async_create_entry(
                 title=user_input[CONF_NAME], data=data, options=options
             )
 
         default_name = self._lake.name if self._lake else (self._name or "Kalapaikka")
+        water_type, vuoksi = WATER_LAKE, False
+        if entry is not None:
+            water_type = entry.options.get(CONF_WATER_TYPE, WATER_LAKE)
+            vuoksi = entry.options.get(CONF_VUOKSI, False)
+            if entry.unique_id == unique:
+                default_name = entry.title
         return self.async_show_form(
             step_id="details",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_NAME, default=default_name): TextSelector(),
-                    **_water_schema(WATER_LAKE, False),
+                    **_water_schema(water_type, vuoksi),
                 }
             ),
         )

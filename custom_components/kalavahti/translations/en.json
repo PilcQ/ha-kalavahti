@@ -15,13 +15,20 @@
         "data": {
           "name": "Name",
           "location": "Location"
+        },
+        "data_description": {
+          "name": "Shown as the device and card name.",
+          "location": "Drag the marker to the shore or pier you fish from."
         }
       },
       "pick_lake": {
         "title": "Nearest lakes",
-        "description": "Choose the lake you fish on, or — to use the exact coordinates.",
+        "description": "Choose the lake you fish on, or **No lake** to use the exact coordinates.",
         "data": {
           "lake": "Lake"
+        },
+        "data_description": {
+          "lake": "Distances are measured to the shore."
         }
       },
       "lake": {
@@ -29,12 +36,18 @@
         "description": "Type a lake name or a municipality. The list covers all 29 584 Finnish lakes larger than one hectare.",
         "data": {
           "query": "Lake or municipality"
+        },
+        "data_description": {
+          "query": "A part of the name is enough."
         }
       },
       "lake_results": {
         "title": "Matching lakes",
         "data": {
           "lake": "Lake"
+        },
+        "data_description": {
+          "lake": "The municipality tells lakes with the same name apart."
         }
       },
       "details": {
@@ -44,6 +57,20 @@
           "name": "Name",
           "water_type": "Water type",
           "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)"
+        },
+        "data_description": {
+          "name": "Shown as the device and card name.",
+          "water_type": "Some minimum sizes and closed seasons differ between lakes, rivers and the sea.",
+          "vuoksi_watershed": "Landlocked salmon and Saimaa char, for example, have their own rules in the Vuoksi watershed."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the location",
+        "description": "Where do you fish now? The entity IDs stay the same, so automations and dashboards keep working.",
+        "menu_options": {
+          "home": "Home Assistant home location",
+          "lake": "Search a lake by name or municipality",
+          "place": "Another place on the map (e.g. summer cottage)"
         }
       }
     },
@@ -52,7 +79,8 @@
     },
     "abort": {
       "already_configured": "This location is already added.",
-      "cannot_connect": "Could not reach Suomenkalat.fi. Try again later."
+      "cannot_connect": "Could not reach Suomenkalat.fi. Try again later.",
+      "reconfigure_successful": "The location was changed."
     }
   },
   "options": {
@@ -62,6 +90,10 @@
         "data": {
           "water_type": "Water type",
           "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)"
+        },
+        "data_description": {
+          "water_type": "Some minimum sizes and closed seasons differ between lakes, rivers and the sea.",
+          "vuoksi_watershed": "Landlocked salmon and Saimaa char, for example, have their own rules in the Vuoksi watershed."
         }
       }
     }

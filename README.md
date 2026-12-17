@@ -67,6 +67,8 @@ Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoi
 
 Lopuksi valitaan vesityyppi (järvi, joki tai meri) ja se, kuuluuko paikka Vuoksen vesistöön, koska ne vaikuttavat valtakunnallisiin sääntöihin. Lisää integraatio uudelleen jokaista uutta paikkaa varten.
 
+Järven tai sijainnin voi vaihtaa myöhemmin integraatiomerkinnän valikosta (⋮) kohdasta **Uudelleenmääritä**. Entiteettien tunnukset säilyvät, joten automaatiot ja kojelaudat toimivat edelleen. Vesityypin ja Vuoksen vesistön voi muuttaa myös kohdasta **Määrittele**.
+
 ## Sensorit
 
 Jokaiselle paikalle tulee oma laite ja nämä sensorit:
@@ -128,6 +130,24 @@ entity: sensor.mokki_rauhoitetut_lajit_tanaan
 ```
 
 Kortti näyttää syönti-indeksin mittarina, varoituksen jos paikka on rajoitusalueella, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat.
+
+## Vianetsintä
+
+| Ongelma | Mitä tehdä |
+|---|---|
+| "Suomenkalat.fi ei vastaa" asennuksessa | Yritä hetken päästä uudelleen. Järvilista haetaan verkosta ensimmäisellä kerralla. |
+| Syönti-indeksi ei ole saatavilla | Säätietoja ei saatu Open-Meteosta. Tiedot haetaan uudelleen puolen tunnin välein. Rauhoitukset ja alamitat toimivat silti. |
+| Veden lämpötila puuttuu | 40 km:n säteellä ei ole SYKEn mittausasemaa, tai mittaus on yli kolme päivää vanha, kuten usein jääpeitteen aikana. |
+| Kortti ei näy | Päivitä selain tyhjentäen välimuisti (Ctrl+F5) tai käynnistä mobiilisovellus uudelleen. |
+
+Virheilmoitukseen voi liittää diagnostiikan: integraatiomerkinnän valikko (⋮) → **Lataa diagnostiikka**. Koordinaatit on poistettu siitä, mutta paikan ja järven nimi näkyvät.
+
+## Poistaminen
+
+1. Poista Kalavahti-kortit kojelaudoilta.
+2. **Asetukset → Laitteet ja palvelut → Kalavahti**: poista jokainen paikka valikosta (⋮) kohdasta **Poista**.
+3. Poista integraatio Marketplacesta. Jos asensit sen käsin, poista kansio `config/custom_components/kalavahti`.
+4. Käynnistä Home Assistant uudelleen.
 
 ## In English
 

@@ -5,8 +5,10 @@ from __future__ import annotations
 from unittest.mock import AsyncMock, patch
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.kalavahti.api import SuomenkalatError
@@ -172,3 +174,131 @@ async def test_search_from_nearest_list(
     )
     assert result["data"]["source_type"] == "home"
     assert result["data"]["lake_name"] == "Näsijärvi"
+
+
+async def _configured(hass: HomeAssistant, lake=LAKES[1]) -> MockConfigEntry:
+    """A location that is set up and loaded."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Oma järvi",
+        unique_id=lake.key,
+        data={
+            "source_type": "lake",
+            "name": "Oma järvi",
+            "latitude": lake.latitude,
+            "longitude": lake.longitude,
+            "lake_name": lake.name,
+            "lake_municipality": lake.municipality,
+        },
+        options={"water_type": "river", "vuoksi_watershed": True},
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.kalavahti.async_register_card", new=AsyncMock()):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    return entry
+
+
+async def _reconfigure_to(hass: HomeAssistant, entry: MockConfigEntry, lake):
+    """Go through the reconfigure flow up to the details step."""
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "reconfigure"
+    for user_input in (
+        {"next_step_id": "lake"},
+        {"query": lake.name},
+        {"lake": lake.key},
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input
+        )
+    assert result["step_id"] == "details"
+    return result
+
+
+async def test_reconfigure_keeps_entities(
+    hass: HomeAssistant, mock_lakes: AsyncMock
+) -> None:
+    """Another lake keeps the entry, device and entity IDs, and is reloaded once."""
+    entry = await _configured(hass)
+    entities = er.async_get(hass)
+    before = {
+        e.entity_id: e.unique_id
+        for e in er.async_entries_for_config_entry(entities, entry.entry_id)
+    }
+    assert before
+    old_runtime = entry.runtime_data
+
+    result = await _reconfigure_to(hass, entry, LAKES[0])
+    defaults = {str(k): k.default() for k in result["data_schema"].schema}
+    assert defaults == {
+        "name": "Saimaa",
+        "water_type": "river",
+        "vuoksi_watershed": True,
+    }
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"name": "Saimaa", "water_type": "lake", "vuoksi_watershed": True},
+    )
+    await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert hass.config_entries.async_entries(DOMAIN) == [entry]
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.title == "Saimaa"
+    assert entry.unique_id == LAKES[0].key
+    assert entry.data["lake_name"] == "Saimaa"
+    assert entry.options == {"water_type": "lake", "vuoksi_watershed": True}
+    assert entry.runtime_data is not old_runtime
+    assert entry.runtime_data.bite.latitude == LAKES[0].latitude
+    assert {
+        e.entity_id: e.unique_id
+        for e in er.async_entries_for_config_entry(entities, entry.entry_id)
+    } == before
+    (device,) = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
+    assert device.name == "Saimaa"
+
+
+async def test_reconfigure_same_lake(
+    hass: HomeAssistant, mock_lakes: AsyncMock
+) -> None:
+    """The same lake is allowed and suggests the current name."""
+    entry = await _configured(hass)
+    result = await _reconfigure_to(hass, entry, LAKES[1])
+    defaults = {str(k): k.default() for k in result["data_schema"].schema}
+    assert defaults["name"] == "Oma järvi"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], defaults)
+    assert result["reason"] == "reconfigure_successful"
+
+
+async def test_reconfigure_to_configured_lake(
+    hass: HomeAssistant, mock_lakes: AsyncMock
+) -> None:
+    """A lake that another entry uses is refused."""
+    entry = await _configured(hass)
+    MockConfigEntry(domain=DOMAIN, unique_id=LAKES[0].key).add_to_hass(hass)
+    result = await _reconfigure_to(hass, entry, LAKES[0])
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"name": "Saimaa", "water_type": "lake", "vuoksi_watershed": True},
+    )
+    assert result["reason"] == "already_configured"
+    assert entry.unique_id == LAKES[1].key
+
+
+async def test_reconfigure_place_suggests_current_location(
+    hass: HomeAssistant, mock_lakes: AsyncMock
+) -> None:
+    """The map opens at the current location."""
+    entry = await _configured(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "place"}
+    )
+    defaults = {str(k): k.default() for k in result["data_schema"].schema}
+    assert defaults == {
+        "name": "Oma järvi",
+        "location": {"latitude": 61.48, "longitude": 23.70},
+    }

@@ -15,13 +15,20 @@
         "data": {
           "name": "Nimi",
           "location": "Sijainti"
+        },
+        "data_description": {
+          "name": "Näkyy laitteen ja kortin nimenä.",
+          "location": "Siirrä merkki rantaan tai laituriin, jolta kalastat."
         }
       },
       "pick_lake": {
         "title": "Lähimmät järvet",
-        "description": "Valitse järvi, jolla kalastat, tai — käyttääksesi tarkkoja koordinaatteja.",
+        "description": "Valitse järvi, jolla kalastat, tai **Ei järveä**, jos haluat käyttää tarkkoja koordinaatteja.",
         "data": {
           "lake": "Järvi"
+        },
+        "data_description": {
+          "lake": "Etäisyydet on laskettu rantaan."
         }
       },
       "lake": {
@@ -29,12 +36,18 @@
         "description": "Kirjoita järven nimi tai kunta. Listassa ovat kaikki 29 584 yli hehtaarin järveä.",
         "data": {
           "query": "Järvi tai kunta"
+        },
+        "data_description": {
+          "query": "Osa nimestä riittää."
         }
       },
       "lake_results": {
         "title": "Löydetyt järvet",
         "data": {
           "lake": "Järvi"
+        },
+        "data_description": {
+          "lake": "Kunta erottaa samannimiset järvet toisistaan."
         }
       },
       "details": {
@@ -44,6 +57,20 @@
           "name": "Nimi",
           "water_type": "Vesityyppi",
           "vuoksi_watershed": "Kuuluu Vuoksen vesistöön (esim. Saimaa)"
+        },
+        "data_description": {
+          "name": "Näkyy laitteen ja kortin nimenä.",
+          "water_type": "Osa alamitoista ja rauhoitusajoista on erilaisia järvillä, joissa ja merellä.",
+          "vuoksi_watershed": "Esimerkiksi järvilohella ja Saimaan nieriällä on Vuoksen vesistössä omat sääntönsä."
+        }
+      },
+      "reconfigure": {
+        "title": "Vaihda paikka",
+        "description": "Missä kalastat nyt? Entiteettien tunnukset säilyvät, joten automaatiot ja kojelaudat toimivat edelleen.",
+        "menu_options": {
+          "home": "Home Assistantin kotisijainti",
+          "lake": "Hae järveä nimellä tai kunnalla",
+          "place": "Muu paikka kartalta (esim. mökki)"
         }
       }
     },
@@ -52,7 +79,8 @@
     },
     "abort": {
       "already_configured": "Tämä paikka on jo lisätty.",
-      "cannot_connect": "Suomenkalat.fi ei vastaa. Yritä myöhemmin uudelleen."
+      "cannot_connect": "Suomenkalat.fi ei vastaa. Yritä myöhemmin uudelleen.",
+      "reconfigure_successful": "Paikka vaihdettiin."
     }
   },
   "options": {
@@ -62,6 +90,10 @@
         "data": {
           "water_type": "Vesityyppi",
           "vuoksi_watershed": "Kuuluu Vuoksen vesistöön (esim. Saimaa)"
+        },
+        "data_description": {
+          "water_type": "Osa alamitoista ja rauhoitusajoista on erilaisia järvillä, joissa ja merellä.",
+          "vuoksi_watershed": "Esimerkiksi järvilohella ja Saimaan nieriällä on Vuoksen vesistössä omat sääntönsä."
         }
       }
     }

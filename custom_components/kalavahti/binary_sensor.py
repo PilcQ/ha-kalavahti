@@ -15,6 +15,9 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN, RESTRICTIONS_URL
 from .coordinator import RestrictionCoordinator
 
+# The coordinator fetches the data for all entities.
+PARALLEL_UPDATES = 0
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
