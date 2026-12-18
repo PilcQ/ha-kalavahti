@@ -9,12 +9,19 @@
  *   show_bite: true       # optional: bite index, 48 h forecast and solunar
  *   show_restrictions: true  # optional: restriction areas from kalastusrajoitus.fi
  */
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.2";
 
 const fmtDate = (iso, lang) => {
   if (!iso) return "";
   const d = new Date(`${iso}T12:00:00`);
   return d.toLocaleDateString(lang || "fi", { day: "numeric", month: "numeric", year: "numeric" });
+};
+
+// Numbers in the user's locale: Finnish gets a decimal comma (-1,4 hPa).
+const fmtNum = (value, lang) => {
+  const n = Number(value);
+  if (value === null || value === undefined || value === "" || Number.isNaN(n)) return String(value ?? "");
+  return n.toLocaleString(lang || "fi", { maximumFractionDigits: 1 });
 };
 
 class KalavahtiCard extends HTMLElement {
@@ -99,10 +106,10 @@ class KalavahtiCard extends HTMLElement {
     const next = (a.solunar || []).slice(0, 3).map((p) =>
       `<span class="chip ${p.kind}">${p.kind === "major" ? "🌕" : "🌙"} ${e(time(p.start))}–${e(time(p.end))}</span>`).join("");
     const water = out.water && out.water.state !== "unavailable"
-      ? ` · 💧 ${e(out.water.state)} °C` : "";
+      ? ` · 💧 ${e(fmtNum(out.water.state, lang))} °C` : "";
     const trend = a.pressure_change_3h != null
-      ? ` · ${a.pressure_change_3h < 0 ? "↘" : a.pressure_change_3h > 0 ? "↗" : "→"} ${e(a.pressure_change_3h)} hPa/3 h` : "";
-    const wind = a.wind_speed != null ? ` · 💨 ${e(a.wind_speed)} m/s` : "";
+      ? ` · ${a.pressure_change_3h < 0 ? "↘" : a.pressure_change_3h > 0 ? "↗" : "→"} ${e(fmtNum(a.pressure_change_3h, lang))} hPa/3 h` : "";
+    const wind = a.wind_speed != null ? ` · 💨 ${e(fmtNum(a.wind_speed, lang))} m/s` : "";
 
     return `
       <div class="bite">
@@ -157,7 +164,7 @@ class KalavahtiCard extends HTMLElement {
       if (this._config.show_sizes && out.sizes) {
         const rows = (out.sizes.attributes.sizes || []).map((s) => `
           <li title="${e(s.rule_text || "")}"><span class="name">📏 ${e(s.name)}</span>
-          <span>${e(s.cm)} cm${s.note ? ` <small>${e(s.note)}</small>` : ""}</span></li>`).join("");
+          <span>${e(fmtNum(s.cm, lang))} cm${s.note ? ` <small>${e(s.note)}</small>` : ""}</span></li>`).join("");
         sizes = `<h3>Alamitat</h3><ul>${rows}</ul>`;
       }
 
