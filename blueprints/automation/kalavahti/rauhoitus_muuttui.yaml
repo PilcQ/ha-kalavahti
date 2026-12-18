@@ -1,0 +1,82 @@
+blueprint:
+  name: Kalavahti – rauhoitus alkoi tai päättyi
+  description: >-
+    Lähettää puhelimeen ilmoituksen, kun jonkin lajin rauhoitus alkaa tai päättyy
+    kalapaikassasi, esimerkiksi "Rauhoitus päättyi: Kuha". Säännöt vaihtuvat keskiyöllä,
+    joten ilmoitus tulee vasta valittuna kellonaikana.
+
+
+    Sends a phone notification when a closed season starts or ends at your fishing spot
+    (in Finnish). The rules change at midnight, so it waits until the chosen time.
+  domain: automation
+  author: PilcQ
+  source_url: https://github.com/PilcQ/ha-kalavahti/blob/main/blueprints/automation/kalavahti/rauhoitus_muuttui.yaml
+  homeassistant:
+    min_version: "2024.12.0"
+  input:
+    protected_sensor:
+      name: Rauhoitetut lajit tänään
+      description: Kalapaikan sensori "Rauhoitetut lajit tänään".
+      selector:
+        entity:
+          filter:
+            - integration: kalavahti
+              domain: sensor
+    notify_device:
+      name: Puhelin / Phone
+      description: Laite, jossa on Home Assistant -sovellus. / The device with the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    notify_time:
+      name: Ilmoituksen kellonaika
+      default: "08:00:00"
+      selector:
+        time: {}
+
+mode: queued
+max_exceeded: silent
+
+triggers:
+  - trigger: state
+    entity_id: !input protected_sensor
+    attribute: names
+
+variables:
+  protected_sensor: !input protected_sensor
+  # Laji ja rajaus, esim. "Taimen (rasvaevällinen)". None = tietoa ei ollut, esim. käynnistyksessä.
+  labels: >-
+    {% macro label(s) %}{{ s.name }}{{ ' (' ~ s.only ~ ')' if s.only }}{% endmacro %}
+    {% set ns = namespace(old=[], new=[]) %}
+    {% for s in (trigger.from_state.attributes.get('species') if trigger.from_state else none) or [] %}
+      {% set ns.old = ns.old + [label(s)] %}
+    {% endfor %}
+    {% for s in (trigger.to_state.attributes.get('species') if trigger.to_state else none) or [] %}
+      {% set ns.new = ns.new + [label(s)] %}
+    {% endfor %}
+    {{ {'started': ns.new | reject('in', ns.old) | list, 'ended': ns.old | reject('in', ns.new) | list} }}
+  place: "{{ device_attr(protected_sensor, 'name_by_user') or device_attr(protected_sensor, 'name') or 'Kalavahti' }}"
+
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.from_state is not none and trigger.to_state is not none
+         and trigger.from_state.attributes.get('species') is not none
+         and trigger.to_state.attributes.get('species') is not none }}
+  - condition: template
+    value_template: "{{ (labels.started + labels.ended) | count > 0 }}"
+
+actions:
+  - wait_for_trigger:
+      - trigger: time
+        at: !input notify_time
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: "🎣 {{ place }}"
+    message: >-
+      {{ ((['Rauhoitus alkoi: ' ~ labels.started | join(', ')] if labels.started else [])
+          + (['Rauhoitus päättyi: ' ~ labels.ended | join(', ')] if labels.ended else [])) | join('. ') }}
+    data:
+      tag: "kalavahti-{{ protected_sensor }}"
