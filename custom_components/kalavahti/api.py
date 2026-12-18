@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
+import json
 import math
 import re
 from typing import Any
@@ -153,6 +155,17 @@ def search_lakes(lakes: list[Lake], query: str, limit: int) -> list[Lake]:
     return (sorted(starts, key=by_area) + sorted(contains, key=by_area))[:limit]
 
 
+def parse_lakes(rows: list[dict[str, Any]]) -> list[Lake]:
+    """Every valid lake of the 3 MB list. Slow: run it in an executor job."""
+    lakes: list[Lake] = []
+    for row in rows:
+        try:
+            lakes.append(Lake.from_api(row))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return lakes
+
+
 class SuomenkalatClient:
     """Fetch endpoints from suomenkalat.fi/api/v1."""
 
@@ -165,7 +178,7 @@ class SuomenkalatClient:
         try:
             async with self._session.get(url, timeout=REQUEST_TIMEOUT) as resp:
                 resp.raise_for_status()
-                payload = await resp.json(content_type=None)
+                payload = await asyncio.to_thread(json.loads, await resp.read())
         except (TimeoutError, aiohttp.ClientError, ValueError) as err:
             raise SuomenkalatError(f"Fetching {url} failed: {err}") from err
         if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
@@ -175,12 +188,7 @@ class SuomenkalatClient:
     async def async_get_lakes(self) -> list[Lake]:
         """Return all ~29 600 lakes."""
         payload = await self._get("jarvet")
-        lakes: list[Lake] = []
-        for row in payload["data"]:
-            try:
-                lakes.append(Lake.from_api(row))
-            except (KeyError, TypeError, ValueError):
-                continue
+        lakes = await asyncio.to_thread(parse_lakes, payload["data"])
         if not lakes:
             raise SuomenkalatError("Lake list was empty")
         return lakes
@@ -232,7 +240,7 @@ class OpenMeteoClient:
                 OPEN_METEO_URL, params=params, timeout=REQUEST_TIMEOUT
             ) as resp:
                 resp.raise_for_status()
-                payload = await resp.json(content_type=None)
+                payload = await asyncio.to_thread(json.loads, await resp.read())
             hourly = payload["hourly"]
             return HourlyWeather(
                 times=[int(t) for t in hourly["time"]],
@@ -289,7 +297,7 @@ class SykeClient:
                     url, params=params, timeout=REQUEST_TIMEOUT
                 ) as resp:
                     resp.raise_for_status()
-                    payload = await resp.json(content_type=None)
+                    payload = await asyncio.to_thread(json.loads, await resp.read())
                 rows.extend(payload.get("value", []))
                 url = payload.get("odata.nextLink") or ""
                 params = {}
