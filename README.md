@@ -38,6 +38,11 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ |
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/PilcQ/ha-kalavahti/main/docs/images/kalavahti-card.png" alt="Kalavahti-kortti: syönti-indeksi, 48 tunnin ennuste, rauhoitukset ja alamitat" width="460">
+  <br><em>Kalavahti-kortti esimerkkidatalla (järvi Pirkanmaalla, 20.5.)</em>
+</p>
+
 Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoitukset ja osakaskuntien säännöt ovat usein tiukempia. Tarkista ne aina osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/).
 
 ## Asennus
@@ -129,7 +134,7 @@ entity: sensor.mokki_rauhoitetut_lajit_tanaan
 # show_restrictions: false  # piilota rajoitusalueet
 ```
 
-Kortti näyttää syönti-indeksin mittarina, varoituksen jos paikka on rajoitusalueella, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat.
+Kuva kortista on [yllä](#mitä-kalavahti-tekee). Kortti näyttää syönti-indeksin mittarina, varoituksen jos paikka on rajoitusalueella, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat.
 
 ## Vianetsintä
 
