@@ -14,9 +14,11 @@ The service has no valid HTTPS certificate, so it is read over HTTP.
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 from dataclasses import dataclass, replace
 from datetime import date
+import json
 import math
 import re
 from typing import Any
@@ -286,9 +288,9 @@ class RestrictionClient:
                 WFS_URL, params=params, timeout=REQUEST_TIMEOUT
             ) as resp:
                 resp.raise_for_status()
-                payload = await resp.json(content_type=None)
+                payload = await asyncio.to_thread(json.loads, await resp.read())
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise SuomenkalatError(f"Kalastusrajoitus WFS failed: {err}") from err
         if not isinstance(payload, dict):
             raise SuomenkalatError("Kalastusrajoitus WFS returned no GeoJSON")
-        return parse_features(payload, lat, lon)
+        return await asyncio.to_thread(parse_features, payload, lat, lon)
