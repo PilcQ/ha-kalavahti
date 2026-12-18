@@ -109,7 +109,15 @@ Jos jokin tekijä puuttuu, esimerkiksi veden lämpötila jääpeitteen aikana, m
 
 **Miten säännöt pysyvät ajan tasalla:** Suomenkalat.fi julkaisee säännöt tekstinä, joten Kalavahdissa on niistä rakenteinen taulukko. Kalavahti vertaa sitä rajapinnan tekstiin kahdesti päivässä. Jos lähteen teksti muuttuu, Home Assistant näyttää korjausilmoituksen, jossa kerrotaan, minkä lajien säännöt muuttuivat.
 
-Esimerkkiautomaatio:
+## Ilmoitus rauhoituksen muuttuessa
+
+Blueprint lähettää puhelimeen ilmoituksen, kun jonkin lajin rauhoitus alkaa tai päättyy kalapaikassasi, esimerkiksi "Rauhoitus päättyi: Kuha".
+
+[![Tuo blueprint Home Assistantiin](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-kalavahti%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkalavahti%2Frauhoitus_muuttui.yaml)
+
+Tuo blueprint, valitse **Luo automaatio**, valitse paikan **Rauhoitetut lajit tänään** -sensori ja puhelin, ja tallenna. Säännöt vaihtuvat keskiyöllä, joten ilmoitus tulee vasta valittuna kellonaikana, oletuksena klo 8. Jos Home Assistant käynnistetään uudelleen keskiyön ja sen välillä, ilmoitus jää tulematta. Blueprint: [`rauhoitus_muuttui.yaml`](blueprints/automation/kalavahti/rauhoitus_muuttui.yaml)
+
+Oma automaatio YAML-muodossa:
 
 ```yaml
 triggers:
