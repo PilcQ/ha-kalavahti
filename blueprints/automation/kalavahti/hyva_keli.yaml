@@ -1,0 +1,108 @@
+blueprint:
+  name: Kalavahti – hyvä kalastuskeli tulossa
+  description: >-
+    Lähettää puhelimeen ilmoituksen, kun syönti-indeksi nousee seuraavan vuorokauden aikana
+    valitsemaasi rajaan, esimerkiksi "Hyvä keli huomenna klo 7.00–9.00, indeksi 78". Tarkistaa
+    ennusteen kerran päivässä.
+
+
+    Sends a phone notification (in Finnish) when the bite index reaches your limit within the
+    next 24 hours. Checks the forecast once a day.
+  domain: automation
+  author: PilcQ
+  source_url: https://github.com/PilcQ/ha-kalavahti/blob/main/blueprints/automation/kalavahti/hyva_keli.yaml
+  homeassistant:
+    min_version: "2024.12.0"
+  input:
+    bite_sensor:
+      name: Syönti-indeksi
+      description: Kalapaikan sensori "Syönti-indeksi".
+      selector:
+        entity:
+          filter:
+            - integration: kalavahti
+              domain: sensor
+    notify_device:
+      name: Puhelin / Phone
+      description: Laite, jossa on Home Assistant -sovellus. / The device with the Home Assistant app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    limit:
+      name: Indeksin raja
+      description: Kahden tunnin keskiarvon on oltava vähintään tämä. 70 on erinomainen keli.
+      default: 70
+      selector:
+        number:
+          min: 30
+          max: 100
+          step: 1
+          unit_of_measurement: "%"
+    check_time:
+      name: Tarkistuksen kellonaika
+      description: Ilmoitus tulee tähän aikaan.
+      default: "18:00:00"
+      selector:
+        time: {}
+    first_hour:
+      name: Aikaisin tunti
+      description: Tätä aikaisemmin alkavaa keliä ei ilmoiteta.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 23
+          step: 1
+    last_hour:
+      name: Myöhäisin tunti
+      description: Tätä myöhemmin alkavaa keliä ei ilmoiteta.
+      default: 21
+      selector:
+        number:
+          min: 0
+          max: 23
+          step: 1
+
+mode: single
+
+triggers:
+  - trigger: time
+    at: !input check_time
+
+variables:
+  bite_sensor: !input bite_sensor
+  limit: !input limit
+  first_hour: !input first_hour
+  last_hour: !input last_hour
+  # Seuraavan vuorokauden paras kahden tunnin jakso sallittuina tunteina.
+  best: >-
+    {% set hours = (state_attr(bite_sensor, 'forecast') or [])[:25] %}
+    {% set ns = namespace(index=-1, start=none) %}
+    {% for hour in hours[:-1] %}
+      {% set start = as_local(as_datetime(hour.time)) %}
+      {% set mean = ((hour.index + hours[loop.index].index) / 2) | round(0) | int %}
+      {% if start >= now() and first_hour <= start.hour <= last_hour and mean > ns.index %}
+        {% set ns.index = mean %}
+        {% set ns.start = start.isoformat() %}
+      {% endif %}
+    {% endfor %}
+    {{ {'index': ns.index, 'start': ns.start} }}
+  place: "{{ device_attr(bite_sensor, 'name_by_user') or device_attr(bite_sensor, 'name') or 'Kalavahti' }}"
+
+conditions:
+  - condition: template
+    value_template: "{{ best.start is not none and best.index >= limit }}"
+
+actions:
+  - domain: mobile_app
+    type: notify
+    device_id: !input notify_device
+    title: "🎣 {{ place }}"
+    message: >-
+      {% set start = as_datetime(best.start) %}
+      {% set end = start + timedelta(hours=2) %}
+      Hyvä keli {{ 'tänään' if start.date() == now().date() else 'huomenna' }}
+      klo {{ start.hour }}.{{ '%02d' | format(start.minute) }}–{{ end.hour }}.{{ '%02d' | format(end.minute) }}, indeksi {{ best.index }}
+    data:
+      tag: "kalavahti-keli-{{ bite_sensor }}"

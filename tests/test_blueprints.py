@@ -1,8 +1,9 @@
-"""The blueprint loads and notifies when a closed season starts or ends."""
+"""The blueprints load and notify at the right time."""
 
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -85,6 +86,13 @@ def protect(hass: HomeAssistant, *species: tuple[str, str | None]) -> None:
     )
 
 
+async def stop(hass: HomeAssistant) -> None:
+    """Remove the daily time trigger, which would outlive the test."""
+    await hass.services.async_call(
+        "automation", "turn_off", {"entity_id": "all"}, blocking=True
+    )
+
+
 async def move(hass: HomeAssistant, freezer: FrozenDateTimeFactory, when: str) -> None:
     """Move the clock."""
     freezer.move_to(when)
@@ -132,3 +140,59 @@ async def test_quiet_after_restart(
     await settle()
     await move(hass, freezer, "2026-06-02T08:00:01+03:00")
     assert [e.data["message"] for e in events] == ["Rauhoitus alkoi: Kuha"]
+
+
+BITE = "sensor.mokki_syonti_indeksi"
+
+
+def forecast(hass: HomeAssistant, start: str, good: set[int]) -> None:
+    """48 hours from `start`: index 80 at the given offsets, otherwise 40."""
+    first = datetime.fromisoformat(start)
+    hours = [
+        {
+            "time": (first + timedelta(hours=h)).isoformat(),
+            "index": 80 if h in good else 40,
+        }
+        for h in range(48)
+    ]
+    hass.states.async_set(BITE, "40", {"forecast": hours})
+
+
+@pytest.mark.parametrize(
+    ("good", "message"),
+    [
+        ({13, 14}, "Hyvä keli huomenna klo 7.00–9.00, indeksi 80"),
+        ({2, 3}, "Hyvä keli tänään klo 20.00–22.00, indeksi 80"),
+        ({8, 9}, None),  # 2–4 at night
+        ({13}, None),  # one hour only: mean 60
+        ({37, 38}, None),  # the day after tomorrow
+    ],
+)
+async def test_good_weather(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    good: set[int],
+    message: str | None,
+) -> None:
+    """Tells about a good two-hour period in the next 24 hours."""
+    await hass.config.async_set_time_zone("Europe/Helsinki")
+    await move(hass, freezer, "2026-12-23T17:59:00+02:00")
+    events = await start(hass, "hyva_keli.yaml", bite_sensor=BITE)
+    forecast(hass, "2026-12-23T16:00:00+00:00", good)
+    await move(hass, freezer, "2026-12-23T18:00:00+02:00")
+    await settle()
+    await stop(hass)
+    assert [e.data["message"] for e in events] == ([message] if message else [])
+
+
+async def test_good_weather_quiet_when_unavailable(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """No forecast, no notification."""
+    await move(hass, freezer, "2026-12-23T17:59:00+00:00")
+    events = await start(hass, "hyva_keli.yaml", bite_sensor=BITE)
+    hass.states.async_set(BITE, "unavailable")
+    await move(hass, freezer, "2026-12-23T18:00:00+00:00")
+    await settle()
+    await stop(hass)
+    assert events == []

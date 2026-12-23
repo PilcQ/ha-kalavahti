@@ -7,9 +7,10 @@
  *   title: Mökki          # optional, defaults to the location name
  *   show_sizes: true      # optional
  *   show_bite: true       # optional: bite index, 48 h forecast and solunar
+ *   show_ice: true        # optional: measured ice thickness
  *   show_restrictions: true  # optional: restriction areas from kalastusrajoitus.fi
  */
-const CARD_VERSION = "1.2.0";
+const CARD_VERSION = "1.3.0";
 
 // Dates, times and numbers follow the user's Home Assistant settings
 // (Profile > language, number, time and date format, time zone).
@@ -62,12 +63,18 @@ const FACTORS = {
   wind: "Tuuli",
   light: "Valo",
   water: "Veden lämpötila",
+  air: "Ilman lämpötila",
+};
+const MODE_FACTORS = {
+  open_water: ["pressure", "solunar", "wind", "light", "water"],
+  ice: ["pressure", "solunar", "light", "air", "wind"],
 };
 
 const FORM_LABELS = {
   entity: "Kalapaikka (mikä tahansa paikan Kalavahti-sensori)",
   title: "Otsikko (oletuksena paikan nimi)",
   show_bite: "Näytä syönti-indeksi",
+  show_ice: "Näytä jäänpaksuus",
   show_restrictions: "Näytä rajoitusalueet",
   show_sizes: "Näytä alamitat",
 };
@@ -77,7 +84,7 @@ class KalavahtiCard extends HTMLElement {
     if (!config || !config.entity) {
       throw new Error("Anna entity: jokin Kalavahdin sensori (esim. rauhoitetut lajit)");
     }
-    this._config = { show_sizes: true, show_bite: true, show_restrictions: true, ...config };
+    this._config = { show_sizes: true, show_bite: true, show_ice: true, show_restrictions: true, ...config };
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => {
@@ -123,6 +130,7 @@ class KalavahtiCard extends HTMLElement {
         { name: "entity", required: true, selector: { entity: { filter: { integration: "kalavahti", domain: "sensor" } } } },
         { name: "title", selector: { text: {} } },
         { name: "show_bite", default: true, selector: { boolean: {} } },
+        { name: "show_ice", default: true, selector: { boolean: {} } },
         { name: "show_restrictions", default: true, selector: { boolean: {} } },
         { name: "show_sizes", default: true, selector: { boolean: {} } },
       ],
@@ -153,6 +161,7 @@ class KalavahtiCard extends HTMLElement {
       const a = st.attributes;
       if (id.startsWith("binary_sensor.")) out.restriction = st;
       else if (ent.translation_key === "bite_index" || "forecast" in a) out.bite = st;
+      else if (ent.translation_key === "ice_thickness" || "weak_ice" in a) out.ice = st;
       else if (ent.translation_key === "water_temperature" || "station" in a) out.water = st;
       else if ("species" in a) out.protected = st;
       else if ("sizes" in a) out.sizes = st;
@@ -181,8 +190,9 @@ class KalavahtiCard extends HTMLElement {
       wind: a.wind_speed != null ? `${f.num(a.wind_speed)} m/s` : "",
       light: "",
       water: a.water_temperature != null ? `${f.num(a.water_temperature)} °C` : "",
+      air: a.air_temperature != null ? `${f.num(a.air_temperature)} °C` : "",
     };
-    const rows = Object.keys(FACTORS).map((key) => {
+    const rows = (MODE_FACTORS[a.mode] || MODE_FACTORS.open_water).map((key) => {
       if (scores[key] == null) {
         return `<li class="factor off"><span>${e(FACTORS[key])}</span><span>ei tietoa, ei mukana</span></li>`;
       }
@@ -232,6 +242,7 @@ class KalavahtiCard extends HTMLElement {
       ? ` · 💧 ${e(f.num(out.water.state))} °C` : "";
     const trend = a.pressure_change_3h != null
       ? ` · ${a.pressure_change_3h < 0 ? "↘" : a.pressure_change_3h > 0 ? "↗" : "→"} ${e(f.num(a.pressure_change_3h))} hPa/3 h` : "";
+    const air = a.air_temperature != null ? ` · 🌡️ ${e(f.num(a.air_temperature))} °C` : "";
     const wind = a.wind_speed != null ? ` · 💨 ${e(f.num(a.wind_speed))} m/s` : "";
 
     return `
@@ -239,7 +250,7 @@ class KalavahtiCard extends HTMLElement {
         <div class="gauge" style="--c:${color(value)};--v:${value}"><span>${e(value)}</span></div>
         <div>
           <div class="rating" style="color:${color(value)}">${e(words[a.rating] || a.rating)}</div>
-          <div class="meta">Syönti-indeksi${trend}${wind}${water}</div>
+          <div class="meta">${a.mode === "ice" ? "Talvikalastus" : "Syönti-indeksi"}${trend}${wind}${a.mode === "ice" ? air : water}</div>
           ${best}
         </div>
         <span class="chev" aria-hidden="true">${this._open ? "▴" : "▾"}</span>
@@ -247,6 +258,19 @@ class KalavahtiCard extends HTMLElement {
       ${this._open ? this._why(out, f) : ""}
       <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="spark">${mark}${bars}</svg>
       <div class="chips">${next}</div>`;
+  }
+
+  // One reading from one hole: never shown without the warning.
+  _ice(st, f) {
+    if (st.state === "unavailable") return "";
+    const e = (v) => this._esc(v);
+    const a = st.attributes;
+    const where = `${e(a.station)}, ${e(f.num(a.distance_km))} km päässä, mitattu ${e(f.date(a.measured))}`;
+    const unit = a.unit_of_measurement || "cm";
+    const what = a.weak_ice ? "Heikkoa jäätä: liian heikko mitattavaksi"
+      : `Jäätä ${e(f.num(st.state))} ${e(unit)}${a.clear_ice_cm != null ? `, josta teräsjäätä ${e(f.num(a.clear_ice_cm))} cm` : ""}`;
+    return `<div class="ice${a.weak_ice ? " weak" : ""}"><b>🧊 ${what}</b><br><small>${where}.</small><br>
+      <small>Lukema ei kerro jään kantavuutta omalla paikallasi. Mittaa jää aina itse.</small></div>`;
   }
 
   _restrictions(st, f) {
@@ -306,8 +330,9 @@ class KalavahtiCard extends HTMLElement {
         .map((n) => `<div class="note">ℹ️ ${e(n)}</div>`).join("");
 
       const bite = this._config.show_bite && out.bite ? this._bite(out, f) : "";
+      const ice = this._config.show_ice && out.ice ? this._ice(out.ice, f) : "";
       const restr = this._config.show_restrictions && out.restriction ? this._restrictions(out.restriction, f) : "";
-      body = `${bite}${restr}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
+      body = `${bite}${ice}${restr}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
     }
 
     this.shadowRoot.innerHTML = `
@@ -348,6 +373,9 @@ class KalavahtiCard extends HTMLElement {
         .alert { margin-top: 10px; padding: 8px 10px; border-radius: 8px;
                  background: rgba(198, 40, 40, 0.1); border-left: 4px solid var(--error-color, #c62828); }
         .alert li { border-bottom-color: rgba(198, 40, 40, 0.2); }
+        .ice { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--secondary-background-color);
+               border-left: 4px solid var(--info-color, #039be5); }
+        .ice.weak { border-left-color: var(--error-color, #c62828); }
         .alert.unsure { background: rgba(249, 168, 37, 0.14); border-left-color: var(--warning-color, #f9a825); }
         .okline { margin-top: 10px; color: var(--success-color, #2e7d32); }
         a { color: var(--primary-color); }

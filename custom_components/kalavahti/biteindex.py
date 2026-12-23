@@ -10,6 +10,14 @@ solunar               25     inside a major period, near new or full moon
 wind                  15     light breeze 1–6 m/s
 light                 15     around sunrise and sunset
 water temperature     10     10–18 °C
+
+On ice (a measured ice cover near the location) the weights are different:
+
+pressure trend        40     falling slowly
+solunar               20     inside a major period, near new or full moon
+light                 20     sunrise and sunset, daytime almost as good
+air temperature       10     −8…+2 °C
+wind                  10     at most 5 m/s
 """
 
 from __future__ import annotations
@@ -26,6 +34,14 @@ WEIGHTS: dict[str, float] = {
     "wind": 15,
     "light": 15,
     "water": 10,
+}
+
+ICE_WEIGHTS: dict[str, float] = {
+    "pressure": 40,
+    "solunar": 20,
+    "light": 20,
+    "air": 10,
+    "wind": 10,
 }
 
 RATINGS: list[tuple[int, str]] = [
@@ -109,6 +125,40 @@ def light_score(
     return 30
 
 
+def ice_light_score(
+    when: datetime, sunrise: datetime | None, sunset: datetime | None
+) -> float:
+    """Under ice fish bite in daylight, and the short day is mostly good."""
+    score = light_score(when, sunrise, sunset)
+    return {55: 80, 30: 20}.get(score, score)
+
+
+def ice_wind_score(speed: float | None) -> float | None:
+    """Wind does not reach the fish, but it does reach the angler."""
+    if speed is None:
+        return None
+    if speed <= 5:
+        return 100
+    if speed <= 8:
+        return 70
+    if speed <= 12:
+        return 40
+    return 10
+
+
+def ice_air_score(temp: float | None) -> float | None:
+    """Score air temperature in °C for ice fishing."""
+    if temp is None:
+        return None
+    if -8 <= temp <= 2:
+        return 100
+    if -15 <= temp < -8:
+        return 70
+    if temp > 2:
+        return 60
+    return 35
+
+
 def rating(index: float) -> str:
     """Word for an index value."""
     return next(name for limit, name in RATINGS if index < limit)
@@ -123,6 +173,8 @@ class Conditions:
     pressure_change_3h: float | None = None
     wind_speed: float | None = None
     water_temp: float | None = None
+    air_temp: float | None = None
+    ice: bool = False
     sunrise: datetime | None = None
     sunset: datetime | None = None
     periods: list[Period] = field(default_factory=list)
@@ -142,22 +194,28 @@ class BiteIndex:
 
 def compute(c: Conditions) -> BiteIndex:
     """Weighted mean of the available factor scores."""
+    weights = ICE_WEIGHTS if c.ice else WEIGHTS
     raw: dict[str, float | None] = {
         "pressure": pressure_score(c.pressure_change_3h, c.pressure),
         "solunar": solunar_score(c.when, c.periods),
-        "wind": wind_score(c.wind_speed),
-        "light": light_score(c.when, c.sunrise, c.sunset),
-        "water": water_score(c.water_temp),
     }
+    if c.ice:
+        raw["light"] = ice_light_score(c.when, c.sunrise, c.sunset)
+        raw["air"] = ice_air_score(c.air_temp)
+        raw["wind"] = ice_wind_score(c.wind_speed)
+    else:
+        raw["wind"] = wind_score(c.wind_speed)
+        raw["light"] = light_score(c.when, c.sunrise, c.sunset)
+        raw["water"] = water_score(c.water_temp)
     scores = {k: v for k, v in raw.items() if v is not None}
-    total_weight = sum(WEIGHTS[k] for k in scores)
-    value = round(sum(WEIGHTS[k] * v for k, v in scores.items()) / total_weight)
+    total_weight = sum(weights[k] for k in scores)
+    value = round(sum(weights[k] * v for k, v in scores.items()) / total_weight)
     return BiteIndex(
         c.when,
         value,
         rating(value),
         {k: round(v) for k, v in scores.items()},
-        {k: round(100 * WEIGHTS[k] / total_weight) for k in scores},
+        {k: round(100 * weights[k] / total_weight) for k in scores},
     )
 
 

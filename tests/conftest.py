@@ -121,8 +121,17 @@ def mock_weather_apis(
             "custom_components.kalavahti.api.SykeClient.async_get_latest",
             new=AsyncMock(return_value=("2026-12-16T00:00:00", 1.5)),
         ) as latest,
+        patch(
+            "custom_components.kalavahti.api.SykeClient.async_get_ice",
+            new=AsyncMock(return_value=[]),
+        ) as ice,
     ):
-        yield {"weather": weather, "stations": stations, "latest": latest}
+        yield {
+            "weather": weather,
+            "stations": stations,
+            "latest": latest,
+            "ice": ice,
+        }
 
 
 SQUARE = {
@@ -195,6 +204,7 @@ def mock_restrictions_api(
 # Add every new parser here as "module used from.function".
 PARSERS = [
     "custom_components.kalavahti.api.parse_lakes",
+    "custom_components.kalavahti.api.parse_ice",
     "custom_components.kalavahti.restrictions.parse_features",
 ]
 
