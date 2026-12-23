@@ -31,7 +31,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
-from .biteindex import RATINGS
+from .biteindex import RATINGS, SPECIES
 from .const import (
     ATTRIBUTION,
     CONF_LAKE_NAME,
@@ -261,7 +261,34 @@ def _bite_attrs(d: BiteData) -> dict[str, Any]:
     }
 
 
+def _species_attrs(d: BiteData, species: str) -> dict[str, Any]:
+    bite = d.species[species]
+    return {
+        "fish": species,
+        "mode": "ice" if d.on_ice else "open_water",
+        "rating": bite.now.rating,
+        "scores": bite.now.scores,
+        "weights": bite.now.weights,
+        "best_today_start": _iso(bite.best_today[0]) if bite.best_today else None,
+        "best_today_index": bite.best_today[1] if bite.best_today else None,
+    }
+
+
+SPECIES_SENSORS = tuple(
+    BiteSensorDescription(
+        key=f"bite_index_{species}",
+        translation_key=f"bite_index_{species}",
+        icon="mdi:fish",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d, s=species: d.species[s].now.value,
+        attrs_fn=lambda d, s=species: _species_attrs(d, s),
+    )
+    for species in SPECIES
+)
+
 BITE_SENSORS: tuple[BiteSensorDescription, ...] = (
+    *SPECIES_SENSORS,
     BiteSensorDescription(
         key="bite_index",
         translation_key="bite_index",

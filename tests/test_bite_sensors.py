@@ -65,6 +65,11 @@ async def test_bite_sensors(hass: HomeAssistant) -> None:
     assert index.attributes["weights"].keys() == index.attributes["scores"].keys()
     assert index.attributes["weights"]["pressure"] == 35
 
+    for species in ("kuha", "hauki", "ahven"):
+        fish = _state(hass, entry, f"bite_index_{species}")
+        assert 0 <= int(fish.state) <= 100
+        assert fish.attributes["best_today_start"].startswith("2026-12-16")
+
     assert _state(hass, entry, "bite_rating").state in {
         "poor",
         "fair",

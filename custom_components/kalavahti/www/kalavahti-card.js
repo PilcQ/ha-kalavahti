@@ -7,10 +7,16 @@
  *   title: Mökki          # optional, defaults to the location name
  *   show_sizes: true      # optional
  *   show_bite: true       # optional: bite index, 48 h forecast and solunar
+ *   show_species: true    # optional: own index for kuha, hauki and ahven
  *   show_ice: true        # optional: measured ice thickness
  *   show_restrictions: true  # optional: restriction areas from kalastusrajoitus.fi
+ *
+ * "Minne tänään?" compares all fishing spots:
+ *   type: custom:kalavahti-compare-card
+ *   species: all          # optional: all, kuha, hauki or ahven
+ *   title: Minne tänään?  # optional
  */
-const CARD_VERSION = "1.3.0";
+const CARD_VERSION = "1.4.0";
 
 // Dates, times and numbers follow the user's Home Assistant settings
 // (Profile > language, number, time and date format, time zone).
@@ -74,9 +80,63 @@ const FORM_LABELS = {
   entity: "Kalapaikka (mikä tahansa paikan Kalavahti-sensori)",
   title: "Otsikko (oletuksena paikan nimi)",
   show_bite: "Näytä syönti-indeksi",
+  show_species: "Näytä kuhan, hauen ja ahvenen indeksit",
   show_ice: "Näytä jäänpaksuus",
   show_restrictions: "Näytä rajoitusalueet",
   show_sizes: "Näytä alamitat",
+};
+
+const SPECIES_NAMES = { kuha: "Kuha", hauki: "Hauki", ahven: "Ahven" };
+const RATING_WORDS = { poor: "Huono", fair: "Kohtalainen", good: "Hyvä", excellent: "Erinomainen" };
+
+const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+})[c]);
+
+const scoreColor = (v) => v >= 70 ? "var(--success-color, #2e7d32)" : v >= 50 ? "#7cb342"
+  : v >= 30 ? "var(--warning-color, #f9a825)" : "var(--error-color, #c62828)";
+
+const missing = (st) => !st || st.state === "unavailable" || st.state === "unknown";
+
+// A location's sensors, found through the device they share.
+const sensorsOf = (hass, deviceId) => {
+  const out = { species: {} };
+  const ids = [];
+  for (const [id, ent] of Object.entries(hass.entities || {})) {
+    if (ent.platform !== "kalavahti" || ent.device_id !== deviceId) continue;
+    ids.push(id);
+    const st = hass.states[id];
+    if (!st) continue;
+    // The key also works when the sensor is unavailable and has no attributes.
+    const a = st.attributes;
+    const key = ent.translation_key || "";
+    if (id.startsWith("binary_sensor.")) out.restriction = st;
+    else if (key === "bite_index" || "forecast" in a) out.bite = st;
+    else if (key.startsWith("bite_index_")) out.species[key.slice("bite_index_".length)] = st;
+    else if (key === "ice_thickness" || "weak_ice" in a) out.ice = st;
+    else if (key === "water_temperature" || "station" in a) out.water = st;
+    else if ("species" in a) out.protected = st;
+    else if ("sizes" in a) out.sizes = st;
+    else if (a.device_class === "date") out.next = st;
+  }
+  return { out, ids };
+};
+
+// Home Assistant sets hass on every state change in the whole system.
+// Draw again only when something the card shows has changed.
+const unchanged = (old, hass, ids) => old && old.entities === hass.entities && old.devices === hass.devices
+  && old.locale === hass.locale && old.language === hass.language
+  && ids.every((id) => old.states[id] === hass.states[id]);
+
+// Home Assistant replaces window.customElements while it starts. This file can
+// load before that, and a card defined too early is lost ("Custom element
+// doesn't exist"). So wait until Home Assistant's own element is defined.
+const defineCard = (name, cls, waited = 0) => {
+  if (!window.customElements.get("home-assistant") && waited < 5000) {
+    setTimeout(() => defineCard(name, cls, waited + 20), 20);
+  } else if (!window.customElements.get(name)) {
+    window.customElements.define(name, cls);
+  }
 };
 
 class KalavahtiCard extends HTMLElement {
@@ -84,7 +144,7 @@ class KalavahtiCard extends HTMLElement {
     if (!config || !config.entity) {
       throw new Error("Anna entity: jokin Kalavahdin sensori (esim. rauhoitetut lajit)");
     }
-    this._config = { show_sizes: true, show_bite: true, show_ice: true, show_restrictions: true, ...config };
+    this._config = { show_sizes: true, show_bite: true, show_species: true, show_ice: true, show_restrictions: true, ...config };
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
       this.shadowRoot.addEventListener("click", (ev) => {
@@ -105,14 +165,10 @@ class KalavahtiCard extends HTMLElement {
     this.shadowRoot.querySelector(".bite")?.focus();
   }
 
-  // Home Assistant calls this on every state change in the whole system.
-  // Draw again only when something this card shows has changed.
   set hass(hass) {
     const old = this._hass;
     this._hass = hass;
-    if (old && this._drawn && old.entities === hass.entities && old.devices === hass.devices
-      && old.locale === hass.locale && old.language === hass.language
-      && this._watched.every((id) => old.states[id] === hass.states[id])) return;
+    if (this._drawn && unchanged(old, hass, this._watched)) return;
     this._render();
   }
 
@@ -130,6 +186,7 @@ class KalavahtiCard extends HTMLElement {
         { name: "entity", required: true, selector: { entity: { filter: { integration: "kalavahti", domain: "sensor" } } } },
         { name: "title", selector: { text: {} } },
         { name: "show_bite", default: true, selector: { boolean: {} } },
+        { name: "show_species", default: true, selector: { boolean: {} } },
         { name: "show_ice", default: true, selector: { boolean: {} } },
         { name: "show_restrictions", default: true, selector: { boolean: {} } },
         { name: "show_sizes", default: true, selector: { boolean: {} } },
@@ -145,35 +202,15 @@ class KalavahtiCard extends HTMLElement {
     return { entity: id || "sensor.kalavahti" };
   }
 
-  // Find the location's sensors through the device they share.
   _siblings() {
-    const hass = this._hass;
-    const reg = hass.entities || {};
-    const deviceId = reg[this._config.entity]?.device_id;
-    const out = {};
-    this._watched = [this._config.entity];
-    for (const [id, ent] of Object.entries(reg)) {
-      if (ent.platform !== "kalavahti" || ent.device_id !== deviceId) continue;
-      this._watched.push(id);
-      const st = hass.states[id];
-      if (!st) continue;
-      // The key also works when the sensor is unavailable and has no attributes.
-      const a = st.attributes;
-      if (id.startsWith("binary_sensor.")) out.restriction = st;
-      else if (ent.translation_key === "bite_index" || "forecast" in a) out.bite = st;
-      else if (ent.translation_key === "ice_thickness" || "weak_ice" in a) out.ice = st;
-      else if (ent.translation_key === "water_temperature" || "station" in a) out.water = st;
-      else if ("species" in a) out.protected = st;
-      else if ("sizes" in a) out.sizes = st;
-      else if (a.device_class === "date") out.next = st;
-    }
+    const deviceId = this._hass.entities?.[this._config.entity]?.device_id;
+    const { out, ids } = sensorsOf(this._hass, deviceId);
+    this._watched = [this._config.entity, ...ids];
     return { out, deviceId };
   }
 
   _esc(value) {
-    return String(value ?? "").replace(/[&<>"']/g, (c) => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-    })[c]);
+    return escapeHtml(value);
   }
 
   // "Why 72?": every factor with its reading, points and weight.
@@ -199,15 +236,10 @@ class KalavahtiCard extends HTMLElement {
       return `<li class="factor">
         <span>${e(FACTORS[key])}${reading[key] ? ` <small>${e(reading[key])}</small>` : ""}</span>
         <span><b>${e(scores[key])}</b>${weights[key] != null ? ` <small>paino ${e(weights[key])} %</small>` : ""}</span>
-        <span class="bar"><i style="width:${Number(scores[key])}%;background:${this._color(scores[key])}"></i></span></li>`;
+        <span class="bar"><i style="width:${Number(scores[key])}%;background:${scoreColor(scores[key])}"></i></span></li>`;
     }).join("");
     return `<div class="why"><b>Miksi ${e(out.bite.state)}?</b>
       <ul>${rows}</ul><div class="note">Indeksi on pisteiden (0–100) painotettu keskiarvo.</div></div>`;
-  }
-
-  _color(v) {
-    return v >= 70 ? "var(--success-color, #2e7d32)" : v >= 50 ? "#7cb342"
-      : v >= 30 ? "var(--warning-color, #f9a825)" : "var(--error-color, #c62828)";
   }
 
   _bite(out, f) {
@@ -217,8 +249,7 @@ class KalavahtiCard extends HTMLElement {
       return `<div class="note">Syönti-indeksi ei ole saatavilla juuri nyt.</div>`;
     }
     const a = st.attributes;
-    const words = { poor: "Huono", fair: "Kohtalainen", good: "Hyvä", excellent: "Erinomainen" };
-    const color = this._color;
+    const color = scoreColor;
     const time = (iso) => f.time(iso);
     const value = Number(st.state);
 
@@ -249,7 +280,7 @@ class KalavahtiCard extends HTMLElement {
       <div class="bite" role="button" tabindex="0" aria-expanded="${this._open ? "true" : "false"}">
         <div class="gauge" style="--c:${color(value)};--v:${value}"><span>${e(value)}</span></div>
         <div>
-          <div class="rating" style="color:${color(value)}">${e(words[a.rating] || a.rating)}</div>
+          <div class="rating" style="color:${color(value)}">${e(RATING_WORDS[a.rating] || a.rating)}</div>
           <div class="meta">${a.mode === "ice" ? "Talvikalastus" : "Syönti-indeksi"}${trend}${wind}${a.mode === "ice" ? air : water}</div>
           ${best}
         </div>
@@ -258,6 +289,18 @@ class KalavahtiCard extends HTMLElement {
       ${this._open ? this._why(out, f) : ""}
       <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="spark">${mark}${bars}</svg>
       <div class="chips">${next}</div>`;
+  }
+
+  _species(species, f) {
+    const items = Object.keys(SPECIES_NAMES).filter((key) => !missing(species[key])).map((key) => {
+      const st = species[key];
+      const a = st.attributes;
+      const tomorrow = f.day(a.best_today_start) !== f.day() ? "huomenna " : "";
+      return `<div><span>${escapeHtml(SPECIES_NAMES[key])}</span>
+        <b style="color:${scoreColor(Number(st.state))}">${escapeHtml(st.state)}</b>
+        <small>${a.best_today_start ? `⭐ ${tomorrow}${escapeHtml(f.time(a.best_today_start))}` : ""}</small></div>`;
+    }).join("");
+    return items ? `<div class="fish">${items}</div>` : "";
   }
 
   // One reading from one hole: never shown without the warning.
@@ -332,7 +375,8 @@ class KalavahtiCard extends HTMLElement {
       const bite = this._config.show_bite && out.bite ? this._bite(out, f) : "";
       const ice = this._config.show_ice && out.ice ? this._ice(out.ice, f) : "";
       const restr = this._config.show_restrictions && out.restriction ? this._restrictions(out.restriction, f) : "";
-      body = `${bite}${ice}${restr}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
+      const fish = this._config.show_bite && this._config.show_species ? this._species(out.species, f) : "";
+      body = `${bite}${fish}${ice}${restr}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
     }
 
     this.shadowRoot.innerHTML = `
@@ -373,6 +417,11 @@ class KalavahtiCard extends HTMLElement {
         .alert { margin-top: 10px; padding: 8px 10px; border-radius: 8px;
                  background: rgba(198, 40, 40, 0.1); border-left: 4px solid var(--error-color, #c62828); }
         .alert li { border-bottom-color: rgba(198, 40, 40, 0.2); }
+        .fish { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+        .fish > div { display: grid; justify-items: center; padding: 6px 4px; border-radius: 8px;
+                      background: var(--secondary-background-color); }
+        .fish b { font-size: 1.2em; }
+        .fish small { text-align: center; }
         .ice { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--secondary-background-color);
                border-left: 4px solid var(--info-color, #039be5); }
         .ice.weak { border-left-color: var(--error-color, #c62828); }
@@ -391,8 +440,145 @@ class KalavahtiCard extends HTMLElement {
   }
 }
 
-if (!customElements.get("kalavahti-card")) {
-  customElements.define("kalavahti-card", KalavahtiCard);
+// "Minne tänään?": every fishing spot, the best one first.
+class KalavahtiCompareCard extends HTMLElement {
+  setConfig(config) {
+    const species = config?.species || "all";
+    if (species !== "all" && !(species in SPECIES_NAMES)) {
+      throw new Error("species: all, kuha, hauki tai ahven");
+    }
+    this._config = { ...config, species };
+    this._watched = [];
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      const open = (ev) => {
+        const id = ev.target.closest?.("[data-entity]")?.dataset.entity;
+        if (id) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
+        return id;
+      };
+      this.shadowRoot.addEventListener("click", open);
+      this.shadowRoot.addEventListener("keydown", (ev) => {
+        if (["Enter", " "].includes(ev.key) && open(ev)) ev.preventDefault();
+      });
+    }
+    this._render();
+  }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    if (this._drawn && unchanged(old, hass, this._watched)) return;
+    this._render();
+  }
+
+  getCardSize() {
+    return 3;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  static getConfigForm() {
+    const options = [{ value: "all", label: "Kaikki lajit" },
+      ...Object.entries(SPECIES_NAMES).map(([value, label]) => ({ value, label }))];
+    return {
+      schema: [
+        { name: "species", default: "all", selector: { select: { mode: "dropdown", options } } },
+        { name: "title", selector: { text: {} } },
+      ],
+      computeLabel: (field) => ({ species: "Laji", title: "Otsikko (oletuksena Minne tänään?)" })[field.name],
+    };
+  }
+
+  static getStubConfig() {
+    return { species: "all" };
+  }
+
+  _places() {
+    const hass = this._hass;
+    const kalavahti = Object.values(hass.entities || {}).filter((ent) => ent.platform === "kalavahti" && ent.device_id);
+    this._watched = [];
+    return [...new Set(kalavahti.map((ent) => ent.device_id))].map((deviceId) => {
+      const { out, ids } = sensorsOf(hass, deviceId);
+      this._watched.push(...ids);
+      const device = hass.devices?.[deviceId];
+      const st = this._config.species === "all" ? out.bite : out.species[this._config.species];
+      const ok = !missing(st);
+      return {
+        name: device?.name_by_user || device?.name || "Kalavahti",
+        st: ok ? st : null,
+        best: ok ? Number(st.attributes.best_today_index ?? st.state) : -1,
+        out,
+      };
+    }).sort((a, b) => b.best - a.best || a.name.localeCompare(b.name));
+  }
+
+  _render() {
+    if (!this.shadowRoot || !this._config || !this._hass) return;
+    this._drawn = true;
+    const f = formatter(this._hass);
+    const e = escapeHtml;
+    const places = this._places();
+    const fish = SPECIES_NAMES[this._config.species];
+    const rows = places.map(({ name, st, best, out }, i) => {
+      const notes = [];
+      if (out.restriction?.state === "on") notes.push("⚠️ Rajoitusalueella");
+      else if (out.restriction && (missing(out.restriction) || out.restriction.attributes.check_failed)) {
+        notes.push("⚠️ Rajoituksia ei voitu tarkistaa");
+      }
+      if (out.ice?.attributes.weak_ice) notes.push("🧊 Heikkoa jäätä");
+      else if (!missing(out.ice)) notes.push(`🧊 ${e(f.num(out.ice.state))}\u00a0${e(out.ice.attributes.unit_of_measurement || "cm")}`);
+      const note = notes.length ? `<small>${notes.join(" · ")}</small>` : "";
+      if (!st) {
+        return `<li><span class="score none">–</span><span class="place"><b>${e(name)}</b><small>Indeksi ei ole saatavilla</small>${note}</span></li>`;
+      }
+      const a = st.attributes;
+      const when = a.best_today_start
+        ? `Paras aika${f.day(a.best_today_start) !== f.day() ? " huomenna" : ""} ${e(f.time(a.best_today_start))} · ` : "";
+      return `<li data-entity="${e(st.entity_id)}" role="button" tabindex="0" class="${i === 0 && places.length > 1 ? "top" : ""}">
+        <span class="score" style="background:${scoreColor(best)}">${e(best)}</span>
+        <span class="place"><b>${i === 0 && places.length > 1 ? "⭐ " : ""}${e(name)}</b><small>${when}nyt ${e(st.state)}</small>${note}</span></li>`;
+    }).join("");
+    const body = places.length ? `<ul>${rows}</ul>` : `<div class="note">Kalapaikkoja ei ole vielä lisätty.</div>`;
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card { padding: 16px; }
+        h2 { margin: 0 0 8px; font-size: 1.25em; font-weight: 500; }
+        ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+        li { display: flex; align-items: center; gap: 12px; padding: 8px; border-radius: 8px; }
+        li[data-entity] { cursor: pointer; }
+        li:focus-visible { outline: 2px solid var(--primary-color); }
+        li.top { background: var(--secondary-background-color); }
+        .score { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+                 color: #fff; font-weight: 600; text-shadow: 0 0 3px rgba(0, 0, 0, .55); }
+        .score.none { background: var(--divider-color); color: var(--secondary-text-color); text-shadow: none; }
+        .place { display: grid; min-width: 0; }
+        small, .note, .footer { color: var(--secondary-text-color); }
+        .footer { margin-top: 10px; font-size: 0.8em; }
+      </style>
+      <ha-card>
+        <h2>🎣 ${e(this._config.title || "Minne tänään?")}${fish ? ` <small>${e(fish)}</small>` : ""}</h2>
+        ${body}
+        <div class="footer">Järjestys päivän parhaan kahden tunnin syönti-indeksin mukaan. Data: Open-Meteo, SYKE (CC BY 4.0)</div>
+      </ha-card>`;
+  }
+}
+
+if (!(window.customCards || []).some((card) => card.type === "kalavahti-compare-card")) {
+  defineCard("kalavahti-compare-card", KalavahtiCompareCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "kalavahti-compare-card",
+    name: "Kalavahti: Minne tänään?",
+    description: "Vertaa kaikkia kalapaikkojasi: paras paikka ja aika tänään.",
+    preview: true,
+    documentationURL: "https://github.com/PilcQ/ha-kalavahti",
+  });
+}
+
+if (!(window.customCards || []).some((card) => card.type === "kalavahti-card")) {
+  defineCard("kalavahti-card", KalavahtiCard);
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "kalavahti-card",

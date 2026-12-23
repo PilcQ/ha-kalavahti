@@ -25,6 +25,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import math
 
 from .solunar import Period, moon_phase
 
@@ -42,6 +43,86 @@ ICE_WEIGHTS: dict[str, float] = {
     "light": 20,
     "air": 10,
     "wind": 10,
+}
+
+# Upper limits in °C (exclusive) and the score below each.
+WaterBands = tuple[tuple[float, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Profile:
+    """What a kind of fish prefers. Rules of thumb, not measured catch rates."""
+
+    weights: dict[str, float]
+    ice_weights: dict[str, float]
+    light: dict[str, float]
+    ice_light: dict[str, float]
+    water: WaterBands
+
+
+def _open(
+    pressure: float, solunar: float, wind: float, light: float, water: float
+) -> dict[str, float]:
+    return {
+        "pressure": pressure,
+        "solunar": solunar,
+        "wind": wind,
+        "light": light,
+        "water": water,
+    }
+
+
+def _ice(
+    pressure: float, solunar: float, light: float, air: float, wind: float
+) -> dict[str, float]:
+    return {
+        "pressure": pressure,
+        "solunar": solunar,
+        "light": light,
+        "air": air,
+        "wind": wind,
+    }
+
+
+def _light(twilight: float, day: float, night: float) -> dict[str, float]:
+    return {"twilight": twilight, "day": day, "night": night}
+
+
+# Any fish: dawn and dusk are best, daytime fair, night poor. Under ice the
+# short day is mostly good.
+GENERAL = Profile(
+    weights=WEIGHTS,
+    ice_weights=ICE_WEIGHTS,
+    light=_light(100, 55, 30),
+    ice_light=_light(100, 80, 20),
+    water=((4, 45), (10, 75), (18.01, 100), (22.01, 75), (math.inf, 40)),
+)
+
+SPECIES: dict[str, Profile] = {
+    # Zander hunts in dim light and wants warm water.
+    "kuha": Profile(
+        weights=_open(25, 15, 10, 35, 15),
+        ice_weights=_ice(35, 20, 30, 5, 10),
+        light=_light(100, 35, 80),
+        ice_light=_light(100, 40, 60),
+        water=((6, 20), (10, 45), (15, 80), (24, 100), (math.inf, 70)),
+    ),
+    # Pike hunts by sight and is at its best in cool water.
+    "hauki": Profile(
+        weights=_open(30, 15, 20, 15, 20),
+        ice_weights=_ice(40, 20, 25, 5, 10),
+        light=_light(100, 75, 20),
+        ice_light=_light(100, 75, 10),
+        water=((4, 50), (8, 85), (16, 100), (20, 70), (math.inf, 35)),
+    ),
+    # Perch feeds in daylight.
+    "ahven": Profile(
+        weights=_open(30, 15, 15, 25, 15),
+        ice_weights=_ice(40, 15, 30, 5, 10),
+        light=_light(90, 90, 10),
+        ice_light=_light(90, 100, 5),
+        water=((6, 40), (12, 70), (22, 100), (math.inf, 70)),
+    ),
 }
 
 RATINGS: list[tuple[int, str]] = [
@@ -85,17 +166,11 @@ def wind_score(speed: float | None) -> float | None:
     return 10
 
 
-def water_score(temp: float | None) -> float | None:
+def water_score(temp: float | None, bands: WaterBands = GENERAL.water) -> float | None:
     """Score surface water temperature in °C."""
     if temp is None:
         return None
-    if 10 <= temp <= 18:
-        return 100
-    if 4 <= temp < 10 or 18 < temp <= 22:
-        return 75
-    if temp < 4:
-        return 45
-    return 40  # very warm water, low oxygen
+    return next(score for limit, score in bands if temp < limit)
 
 
 def solunar_score(when: datetime, periods: list[Period]) -> float:
@@ -111,26 +186,16 @@ def solunar_score(when: datetime, periods: list[Period]) -> float:
     return 35 + phase_bonus
 
 
-def light_score(
+def light_part(
     when: datetime, sunrise: datetime | None, sunset: datetime | None
-) -> float:
-    """Dawn and dusk are best, daytime fair, night poor."""
+) -> str | None:
+    """Twilight, day or night. None in the polar night or midnight sun."""
     if sunrise is None or sunset is None:
-        return 50  # polar night or midnight sun
+        return None
     window = timedelta(hours=1, minutes=30)
     if abs(when - sunrise) <= window or abs(when - sunset) <= window:
-        return 100
-    if sunrise < when < sunset:
-        return 55
-    return 30
-
-
-def ice_light_score(
-    when: datetime, sunrise: datetime | None, sunset: datetime | None
-) -> float:
-    """Under ice fish bite in daylight, and the short day is mostly good."""
-    score = light_score(when, sunrise, sunset)
-    return {55: 80, 30: 20}.get(score, score)
+        return "twilight"
+    return "day" if sunrise < when < sunset else "night"
 
 
 def ice_wind_score(speed: float | None) -> float | None:
@@ -192,21 +257,22 @@ class BiteIndex:
     weights: dict[str, int] = field(default_factory=dict)
 
 
-def compute(c: Conditions) -> BiteIndex:
+def compute(c: Conditions, profile: Profile = GENERAL) -> BiteIndex:
     """Weighted mean of the available factor scores."""
-    weights = ICE_WEIGHTS if c.ice else WEIGHTS
+    weights = profile.ice_weights if c.ice else profile.weights
+    part = light_part(c.when, c.sunrise, c.sunset)
+    light = profile.ice_light if c.ice else profile.light
     raw: dict[str, float | None] = {
         "pressure": pressure_score(c.pressure_change_3h, c.pressure),
         "solunar": solunar_score(c.when, c.periods),
+        "light": light[part] if part else 50,
     }
     if c.ice:
-        raw["light"] = ice_light_score(c.when, c.sunrise, c.sunset)
         raw["air"] = ice_air_score(c.air_temp)
         raw["wind"] = ice_wind_score(c.wind_speed)
     else:
         raw["wind"] = wind_score(c.wind_speed)
-        raw["light"] = light_score(c.when, c.sunrise, c.sunset)
-        raw["water"] = water_score(c.water_temp)
+        raw["water"] = water_score(c.water_temp, profile.water)
     scores = {k: v for k, v in raw.items() if v is not None}
     total_weight = sum(weights[k] for k in scores)
     value = round(sum(weights[k] * v for k, v in scores.items()) / total_weight)
