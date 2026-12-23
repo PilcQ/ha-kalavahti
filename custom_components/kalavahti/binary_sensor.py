@@ -6,9 +6,10 @@ from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
@@ -35,11 +36,31 @@ class RestrictionSensor(CoordinatorEntity[RestrictionCoordinator], BinarySensorE
     _attr_translation_key = "restriction_area"
     _attr_attribution = "Kalastusrajoitus.fi, Maa- ja metsätalousministeriö (CC BY 4.0)"
 
+    _unrecorded_attributes = frozenset({"restrictions", "nearby"})
+
     def __init__(self, coordinator: RestrictionCoordinator, entry: ConfigEntry) -> None:
         """Initialise for one location."""
         super().__init__(coordinator)
         self._attr_unique_id = f"{entry.entry_id}_restriction_area"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+
+    async def async_added_to_hass(self) -> None:
+        """Seasons change at midnight, between two fetches."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_track_time_change(
+                self.hass, self._on_midnight, hour=0, minute=0, second=5
+            )
+        )
+
+    @callback
+    def _on_midnight(self, _now: Any) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        """An earlier answer is shown during an outage, see `check_failed`."""
+        return self.coordinator.usable
 
     def _active(self) -> list:
         today = dt_util.now().date()
@@ -66,5 +87,9 @@ class RestrictionSensor(CoordinatorEntity[RestrictionCoordinator], BinarySensorE
             "restrictions": [r.as_dict(today) for r in active if r.inside],
             "nearby": [r.as_dict(today) for r in active if not r.inside][:20],
             "nearby_count": sum(1 for r in active if not r.inside),
+            "check_failed": not self.coordinator.last_update_success,
+            "last_checked": self.coordinator.checked.isoformat()
+            if self.coordinator.checked
+            else None,
             "check_also": RESTRICTIONS_URL,
         }

@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
+import json
 from unittest.mock import AsyncMock
 
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.kalavahti.api import SuomenkalatError
 from custom_components.kalavahti.const import DOMAIN
 from custom_components.kalavahti.restrictions import (
     WFS_URL,
+    Restriction,
     RestrictionClient,
     bbox,
     contains,
@@ -199,3 +205,73 @@ async def test_diagnostics(hass: HomeAssistant) -> None:
     assert diag["restrictions"]["rules"] == [
         "Elinvoimakeskuksen kalastusrajoituspäätös (KalL 53 §)"
     ]
+
+
+def test_storage_round_trip() -> None:
+    """A restriction survives .storage unchanged."""
+    items = parse_features(RESTRICTION_GEOJSON, 61.5, 24.0)
+    rows = json.loads(json.dumps([r.to_storage() for r in items]))
+    assert [Restriction.from_storage(row) for row in rows] == items
+
+
+@pytest.mark.freeze_time("2026-12-16 10:00:00+00:00")
+async def test_outage_keeps_known_restriction(
+    hass: HomeAssistant, mock_restrictions_api: AsyncMock, freezer
+) -> None:
+    """An outage, even over a restart, shows the last answer as unchecked."""
+    entry = await _setup(hass)
+    assert _state(hass, entry).attributes["check_failed"] is False
+
+    mock_restrictions_api.side_effect = SuomenkalatError("down")
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    state = _state(hass, entry)
+    assert state.state == STATE_ON
+    assert state.attributes["check_failed"] is True
+    assert state.attributes["last_checked"].startswith("2026-12-16T10:00")
+    coordinator = entry.runtime_data.restrictions
+    assert coordinator.update_interval == timedelta(minutes=30)
+
+    # Two weeks without an answer: no longer trusted.
+    freezer.tick(timedelta(days=14, hours=13))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    coordinator.async_update_listeners()
+    assert _state(hass, entry).state == STATE_UNAVAILABLE
+
+
+@pytest.mark.freeze_time("2026-12-16 10:00:00+00:00")
+async def test_saved_answer_only_for_same_place(
+    hass: HomeAssistant, mock_restrictions_api: AsyncMock
+) -> None:
+    """After moving the location, the old place's areas are not shown."""
+    entry = await _setup(hass)
+    mock_restrictions_api.side_effect = SuomenkalatError("down")
+    hass.config_entries.async_update_entry(entry, data={**entry.data, "latitude": 62.5})
+    await hass.async_block_till_done()
+    assert _state(hass, entry).state == STATE_UNAVAILABLE
+
+
+@pytest.mark.freeze_time("2026-12-31 21:00:00+00:00")
+async def test_season_ends_at_midnight(
+    hass: HomeAssistant, mock_restrictions_api: AsyncMock, freezer
+) -> None:
+    """The season 1.8.–31.12. ends at local midnight without a new fetch."""
+    await hass.config.async_set_time_zone("Europe/Helsinki")
+    entry = await _setup(hass)
+    assert _state(hass, entry).state == STATE_ON
+    calls = mock_restrictions_api.await_count
+    freezer.move_to("2026-12-31 22:00:06+00:00")
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert mock_restrictions_api.await_count == calls
+    assert _state(hass, entry).state == STATE_OFF
+
+
+async def test_remove_deletes_saved_answer(hass: HomeAssistant, hass_storage) -> None:
+    """Removing the location removes its file."""
+    entry = await _setup(hass)
+    key = f"{DOMAIN}.restrictions.{entry.entry_id}"
+    assert key in hass_storage
+    await hass.config_entries.async_remove(entry.entry_id)
+    assert key not in hass_storage
