@@ -12,7 +12,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, RULES_REFRESH
-from .coordinator import BiteCoordinator, RestrictionCoordinator
+from .coordinator import BiteCoordinator, RestrictionCoordinator, restriction_store
 from .data import get_data
 from .frontend import async_register_card
 
@@ -55,6 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) ->
     bite = BiteCoordinator(hass, entry)
     restrictions = RestrictionCoordinator(hass, entry)
     await bite.async_refresh()
+    await restrictions.async_load_saved()
     await restrictions.async_refresh()
     entry.runtime_data = KalavahtiRuntime(bite, restrictions)
 
@@ -76,6 +77,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) -
         data.unsub_rules_timer()
         data.unsub_rules_timer = None
     return unloaded
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) -> None:
+    """Delete the location's saved restriction areas."""
+    await restriction_store(hass, entry.entry_id).async_remove()
 
 
 async def _async_reload(hass: HomeAssistant, entry: KalavahtiConfigEntry) -> None:

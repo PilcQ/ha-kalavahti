@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 import logging
+from typing import Any
 
 from astral import Observer
 from astral.sun import sun
@@ -12,6 +13,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -221,10 +223,25 @@ class BiteCoordinator(DataUpdateCoordinator[BiteData]):
 # --- Restriction areas ----------------------------------------------------------
 
 RESTRICTIONS_INTERVAL = timedelta(hours=12)
+RESTRICTIONS_RETRY = timedelta(minutes=30)
+# An earlier answer is shown, marked as unchecked, for this long.
+RESTRICTIONS_MAX_AGE = timedelta(days=14)
+RESTRICTIONS_STORAGE_VERSION = 1
+
+
+def restriction_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """The saved restriction areas of one location."""
+    return Store(
+        hass, RESTRICTIONS_STORAGE_VERSION, f"{DOMAIN}.restrictions.{entry_id}"
+    )
 
 
 class RestrictionCoordinator(DataUpdateCoordinator[list[Restriction]]):
-    """Restriction areas around a location, refreshed twice a day."""
+    """Restriction areas around a location, refreshed twice a day.
+
+    The last answer is kept in .storage, so an outage of the ministry's
+    service does not hide a known restriction, not even after a restart.
+    """
 
     config_entry: ConfigEntry
 
@@ -240,9 +257,43 @@ class RestrictionCoordinator(DataUpdateCoordinator[list[Restriction]]):
         self.client = RestrictionClient(async_get_clientsession(hass))
         self.latitude: float = entry.data[CONF_LATITUDE]
         self.longitude: float = entry.data[CONF_LONGITUDE]
+        self.checked: datetime | None = None
+        self._store = restriction_store(hass, entry.entry_id)
+
+    @property
+    def usable(self) -> bool:
+        """There is an answer and it is not too old."""
+        return (
+            self.checked is not None
+            and dt_util.utcnow() - self.checked <= RESTRICTIONS_MAX_AGE
+        )
+
+    async def async_load_saved(self) -> None:
+        """Start from the saved answer if it is for the same coordinates."""
+        saved = await self._store.async_load()
+        if not saved or saved.get("place") != [self.latitude, self.longitude]:
+            return
+        try:
+            items = [Restriction.from_storage(row) for row in saved["items"]]
+            checked = dt_util.parse_datetime(saved["checked"])
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("Saved restrictions ignored: %s", err)
+            return
+        self.data, self.checked = items, checked
 
     async def _async_update_data(self) -> list[Restriction]:
         try:
-            return await self.client.async_get(self.latitude, self.longitude)
+            items = await self.client.async_get(self.latitude, self.longitude)
         except SuomenkalatError as err:
+            self.update_interval = RESTRICTIONS_RETRY
             raise UpdateFailed(str(err)) from err
+        self.update_interval = RESTRICTIONS_INTERVAL
+        self.checked = dt_util.utcnow()
+        await self._store.async_save(
+            {
+                "place": [self.latitude, self.longitude],
+                "checked": self.checked.isoformat(),
+                "items": [item.to_storage() for item in items],
+            }
+        )
+        return items

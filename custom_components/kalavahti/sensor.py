@@ -234,6 +234,7 @@ def _bite_attrs(d: BiteData) -> dict[str, Any]:
     return {
         "rating": d.now.rating,
         "scores": d.now.scores,
+        "weights": d.now.weights,
         "best_today_start": _iso(d.best_today[0]) if d.best_today else None,
         "best_today_index": d.best_today[1] if d.best_today else None,
         "forecast": [{"time": _iso(h.when), "index": h.value} for h in d.hourly],
@@ -314,6 +315,7 @@ class KalavahtiBiteSensor(CoordinatorEntity[BiteCoordinator], SensorEntity):
 
     entity_description: BiteSensorDescription
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"forecast", "solunar"})
     _attr_attribution = (
         "Weather: Open-Meteo (CC BY 4.0). Water temperature: SYKE (CC BY 4.0)."
     )

@@ -86,14 +86,14 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Alamitat** | lajien määrä | `sizes` (laji, cm, huomautus), `summary` esim. "Kuha 42 cm, Lohi 60 cm" |
 | **Seuraava sääntömuutos** | päivämäärä | Päivä, jolloin jokin rauhoitus alkaa tai päättyy |
 
-| **Syönti-indeksi** | 0–100 % | `rating`, `scores` (tekijäkohtaiset pisteet), `forecast` (48 h tunneittain), `solunar` (jaksot), `best_today_start`, `moon_phase`, `pressure_change_3h`, `wind_speed` |
+| **Syönti-indeksi** | 0–100 % | `rating`, `scores` (tekijäkohtaiset pisteet), `weights` (tekijöiden painot prosentteina), `forecast` (48 h tunneittain), `solunar` (jaksot), `best_today_start`, `moon_phase`, `pressure_change_3h`, `wind_speed` |
 | **Kalastuskeli** | huono / kohtalainen / hyvä / erinomainen | |
 | **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
 | **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
 | **Painemuutos (3 h)** | hPa | diagnostiikka |
-| **Kalastusrajoitusalue** (binary) | päällä, jos paikka on rajoitusalueella, jonka kielto on voimassa tänään | `restrictions` (nimi, kiellot ja niiden kaudet, lisätieto, voimassa asti), `nearby` ja `nearby_count` (alueet 2 km:n säteellä) |
+| **Kalastusrajoitusalue** (binary) | päällä, jos paikka on rajoitusalueella, jonka kielto on voimassa tänään | `restrictions` (nimi, kiellot ja niiden kaudet, lisätieto, voimassa asti), `nearby` ja `nearby_count` (alueet 2 km:n säteellä), `last_checked` ja `check_failed` (rajapinta ei vastannut, tieto on aiemmasta hausta) |
 
-Säännöt lasketaan uudelleen joka yö keskiyöllä. Ne riippuvat paikan leveyspiiristä (63°30′, 64° ja 67°), vesityypistä (järvi, joki tai meri), Vuoksen vesistöstä ja Inarijärvestä.
+Säännöt ja rajoitusalueiden voimassaolo lasketaan uudelleen joka yö keskiyöllä. Ne riippuvat paikan leveyspiiristä (63°30′, 64° ja 67°), vesityypistä (järvi, joki tai meri), Vuoksen vesistöstä ja Inarijärvestä.
 
 ### Miten syönti-indeksi lasketaan
 
@@ -135,6 +135,8 @@ actions:
 
 Kortti tulee integraation mukana, joten erillistä resurssia ei tarvitse lisätä. Anna sille mikä tahansa paikan Kalavahti-sensori, niin kortti löytää muut saman paikan sensorit itse.
 
+Lisää kortti kojelaudan korttivalikosta (**Kalavahti**) ja valitse asetukset lomakkeella. Jos Home Assistant -versiosi ei näytä lomaketta, käytä YAML-muotoa:
+
 ```yaml
 type: custom:kalavahti-card
 entity: sensor.mokki_rauhoitetut_lajit_tanaan
@@ -144,7 +146,7 @@ entity: sensor.mokki_rauhoitetut_lajit_tanaan
 # show_restrictions: false  # piilota rajoitusalueet
 ```
 
-Kuva kortista on [yllä](#mitä-kalavahti-tekee). Kortti näyttää syönti-indeksin mittarina, varoituksen jos paikka on rajoitusalueella, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat.
+Kuva kortista on [yllä](#mitä-kalavahti-tekee). Kortti näyttää syönti-indeksin mittarina, varoituksen jos paikka on rajoitusalueella, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat. Napauta indeksiä, niin näet, mistä pisteet tulevat. Päivämäärät, kellonajat ja luvut näkyvät Home Assistantin käyttäjäprofiilissasi valitussa muodossa.
 
 ## Vianetsintä
 
@@ -153,6 +155,7 @@ Kuva kortista on [yllä](#mitä-kalavahti-tekee). Kortti näyttää syönti-inde
 | "Suomenkalat.fi ei vastaa" asennuksessa | Yritä hetken päästä uudelleen. Järvilista haetaan verkosta ensimmäisellä kerralla. |
 | Syönti-indeksi ei ole saatavilla | Säätietoja ei saatu Open-Meteosta. Tiedot haetaan uudelleen puolen tunnin välein. Rauhoitukset ja alamitat toimivat silti. |
 | Veden lämpötila puuttuu | 40 km:n säteellä ei ole SYKEn mittausasemaa, tai mittaus on yli kolme päivää vanha, kuten usein jääpeitteen aikana. |
+| "Rajoitusalueita ei voitu tarkistaa" | Ministeriön rajapinta ei vastaa. Kalavahti yrittää uudelleen puolen tunnin välein ja näyttää viimeksi haetun tiedon enintään 14 päivää. Tarkista paikka itse osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/). |
 | Kortti ei näy | Päivitä selain tyhjentäen välimuisti (Ctrl+F5) tai käynnistä mobiilisovellus uudelleen. |
 
 Virheilmoitukseen voi liittää diagnostiikan: integraatiomerkinnän valikko (⋮) → **Lataa diagnostiikka**. Koordinaatit on poistettu siitä, mutta paikan ja järven nimi näkyvät.

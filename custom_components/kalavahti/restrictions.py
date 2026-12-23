@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import calendar
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import date
 import json
 import math
@@ -116,6 +116,29 @@ class Restriction:
             "inside": self.inside,
             "distance_km": round(self.distance_km, 2),
         }
+
+    def to_storage(self) -> dict[str, Any]:
+        """JSON-safe copy for .storage."""
+        row = asdict(self)
+        for key in ("valid_from", "valid_to", "updated"):
+            row[key] = row[key].isoformat() if row[key] else None
+        return row
+
+    @classmethod
+    def from_storage(cls, row: dict[str, Any]) -> Restriction:
+        """Rebuild a restriction saved by `to_storage`."""
+        return cls(
+            **{
+                **row,
+                "rules": tuple(
+                    Rule(r["name"], tuple(r["start"]), tuple(r["end"]))
+                    for r in row["rules"]
+                ),
+                "valid_from": _parse_date(row["valid_from"]),
+                "valid_to": _parse_date(row["valid_to"]),
+                "updated": _parse_date(row["updated"]),
+            }
+        )
 
 
 # --- property helpers ---------------------------------------------------------

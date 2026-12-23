@@ -62,6 +62,8 @@ async def test_bite_sensors(hass: HomeAssistant) -> None:
     assert len(index.attributes["forecast"]) == 48
     assert index.attributes["moon_phase"]
     assert index.attributes["solunar"]
+    assert index.attributes["weights"].keys() == index.attributes["scores"].keys()
+    assert index.attributes["weights"]["pressure"] == 35
 
     assert _state(hass, entry, "bite_rating").state in {
         "poor",

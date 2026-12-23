@@ -136,6 +136,8 @@ class BiteIndex:
     value: int
     rating: str
     scores: dict[str, int]
+    # Per cent, rescaled when a factor is missing.
+    weights: dict[str, int] = field(default_factory=dict)
 
 
 def compute(c: Conditions) -> BiteIndex:
@@ -151,7 +153,11 @@ def compute(c: Conditions) -> BiteIndex:
     total_weight = sum(WEIGHTS[k] for k in scores)
     value = round(sum(WEIGHTS[k] * v for k, v in scores.items()) / total_weight)
     return BiteIndex(
-        c.when, value, rating(value), {k: round(v) for k, v in scores.items()}
+        c.when,
+        value,
+        rating(value),
+        {k: round(v) for k, v in scores.items()},
+        {k: round(100 * WEIGHTS[k] / total_weight) for k in scores},
     )
 
 
