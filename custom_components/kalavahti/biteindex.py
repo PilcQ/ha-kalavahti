@@ -136,7 +136,8 @@ class BiteIndex:
     value: int
     rating: str
     scores: dict[str, int]
-    weights: dict[str, int] = field(default_factory=dict)  # per cent, rescaled when a factor is missing
+    # Per cent, rescaled when a factor is missing.
+    weights: dict[str, int] = field(default_factory=dict)
 
 
 def compute(c: Conditions) -> BiteIndex:
