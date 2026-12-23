@@ -38,6 +38,7 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ |
 | 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ |
 | 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ |
+| 🧊 Talvikalastus: lähin mitattu jäänpaksuus ja pilkkimiseen sopiva indeksi | ✅ |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ |
 
 <p align="center">
@@ -86,10 +87,11 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Alamitat** | lajien määrä | `sizes` (laji, cm, huomautus), `summary` esim. "Kuha 42 cm, Lohi 60 cm" |
 | **Seuraava sääntömuutos** | päivämäärä | Päivä, jolloin jokin rauhoitus alkaa tai päättyy |
 
-| **Syönti-indeksi** | 0–100 % | `rating`, `scores` (tekijäkohtaiset pisteet), `weights` (tekijöiden painot prosentteina), `forecast` (48 h tunneittain), `solunar` (jaksot), `best_today_start`, `moon_phase`, `pressure_change_3h`, `wind_speed` |
+| **Syönti-indeksi** | 0–100 % | `mode` (`open_water` tai `ice`), `rating`, `scores` (tekijäkohtaiset pisteet), `weights` (tekijöiden painot prosentteina), `forecast` (48 h tunneittain), `solunar` (jaksot), `best_today_start`, `moon_phase`, `pressure_change_3h`, `wind_speed` |
 | **Kalastuskeli** | huono / kohtalainen / hyvä / erinomainen | |
 | **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
 | **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
+| **Jäänpaksuus lähimmällä asemalla** | cm | `weak_ice` (jää on liian heikkoa mitattavaksi, tila on silloin tuntematon), `clear_ice_cm` (teräsjää), `station`, `distance_km`, `measured`. Vain järvipaikoille, enintään 60 km:n päästä ja enintään 14 päivää vanha |
 | **Painemuutos (3 h)** | hPa | diagnostiikka |
 | **Kalastusrajoitusalue** (binary) | päällä, jos paikka on rajoitusalueella, jonka kielto on voimassa tänään | `restrictions` (nimi, kiellot ja niiden kaudet, lisätieto, voimassa asti), `nearby` ja `nearby_count` (alueet 2 km:n säteellä), `last_checked` ja `check_failed` (rajapinta ei vastannut, tieto on aiemmasta hausta) |
 
@@ -107,7 +109,20 @@ Indeksi on läpinäkyvä nyrkkisääntömalli. Siinä jokainen tekijä saa piste
 | Valo | 15 % | auringonnousu ja -lasku ±1,5 h |
 | Veden lämpötila | 10 % | 10–18 °C |
 
-Jos jokin tekijä puuttuu, esimerkiksi veden lämpötila jääpeitteen aikana, muiden painot skaalataan uudelleen. Solunar-jaksot ja kuun vaihe lasketaan paikallisesti ilman ulkoista palvelua. Sää päivitetään 30 minuutin välein.
+Jos jokin tekijä puuttuu, esimerkiksi veden lämpötila jääpeitteen aikana, muiden painot skaalataan uudelleen. **Talvella** indeksi vaihtuu pilkkimiseen sopivaksi, kun lähimmällä SYKEn asemalla on mitattu jäätä:
+
+| Tekijä | Paino | Parhaimmillaan |
+|---|---|---|
+| Ilmanpaineen muutos 3 h | 40 % | hitaasti laskeva |
+| Solunar | 20 % | suuri jakso |
+| Valo | 20 % | auringonnousu ja -lasku, päivällä lähes yhtä hyvä |
+| Ilman lämpötila | 10 % | −8…+2 °C |
+| Tuuli | 10 % | enintään 5 m/s |
+
+> [!WARNING]
+> Jäänpaksuus on mitattu yhdestä kohdasta, usein toiselta järveltä. Se ei kerro, kantaako jää omalla paikallasi. Mittaa jää aina itse.
+
+Solunar-jaksot ja kuun vaihe lasketaan paikallisesti ilman ulkoista palvelua. Sää päivitetään 30 minuutin välein.
 
 **Miten säännöt pysyvät ajan tasalla:** Suomenkalat.fi julkaisee säännöt tekstinä, joten Kalavahdissa on niistä rakenteinen taulukko. Kalavahti vertaa sitä rajapinnan tekstiin kahdesti päivässä. Jos lähteen teksti muuttuu, Home Assistant näyttää korjausilmoituksen, jossa kerrotaan, minkä lajien säännöt muuttuivat.
 
@@ -119,7 +134,17 @@ Blueprint lähettää puhelimeen ilmoituksen, kun jonkin lajin rauhoitus alkaa t
 
 Tuo blueprint, valitse **Luo automaatio**, valitse paikan **Rauhoitetut lajit tänään** -sensori ja puhelin, ja tallenna. Säännöt vaihtuvat keskiyöllä, joten ilmoitus tulee vasta valittuna kellonaikana, oletuksena klo 8. Jos Home Assistant käynnistetään uudelleen keskiyön ja sen välillä, ilmoitus jää tulematta. Blueprint: [`rauhoitus_muuttui.yaml`](blueprints/automation/kalavahti/rauhoitus_muuttui.yaml)
 
-Oma automaatio YAML-muodossa:
+## Ilmoitus hyvästä kelistä
+
+Blueprint tarkistaa ennusteen kerran päivässä ja lähettää ilmoituksen, jos seuraavan vuorokauden aikana on tarpeeksi hyvä kahden tunnin jakso, esimerkiksi "Hyvä keli huomenna klo 7.00–9.00, indeksi 78".
+
+[![Tuo blueprint Home Assistantiin](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FPilcQ%2Fha-kalavahti%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fkalavahti%2Fhyva_keli.yaml)
+
+Tuo blueprint, valitse **Luo automaatio**, valitse paikan **Syönti-indeksi**-sensori ja puhelin, ja tallenna. Voit muuttaa indeksin rajaa (oletus 70), tarkistuksen kellonaikaa (oletus klo 18) ja sitä, mihin aikaan alkavista keleistä ilmoitetaan (oletus klo 5–21). Blueprint: [`hyva_keli.yaml`](blueprints/automation/kalavahti/hyva_keli.yaml)
+
+## Oma automaatio
+
+Rauhoitusilmoitus YAML-muodossa:
 
 ```yaml
 triggers:
@@ -143,6 +168,7 @@ entity: sensor.mokki_rauhoitetut_lajit_tanaan
 # title: Mökki        # oletuksena paikan nimi
 # show_sizes: false   # piilota alamitat
 # show_bite: false    # piilota syönti-indeksi
+# show_ice: false     # piilota jäänpaksuus
 # show_restrictions: false  # piilota rajoitusalueet
 ```
 
@@ -156,6 +182,7 @@ Kuva kortista on [yllä](#mitä-kalavahti-tekee). Kortti näyttää syönti-inde
 | Syönti-indeksi ei ole saatavilla | Säätietoja ei saatu Open-Meteosta. Tiedot haetaan uudelleen puolen tunnin välein. Rauhoitukset ja alamitat toimivat silti. |
 | Veden lämpötila puuttuu | 40 km:n säteellä ei ole SYKEn mittausasemaa, tai mittaus on yli kolme päivää vanha, kuten usein jääpeitteen aikana. |
 | "Rajoitusalueita ei voitu tarkistaa" | Ministeriön rajapinta ei vastaa. Kalavahti yrittää uudelleen puolen tunnin välein ja näyttää viimeksi haetun tiedon enintään 14 päivää. Tarkista paikka itse osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/). |
+| Jäänpaksuus puuttuu | 60 km:n säteellä ei ole alle 14 päivää vanhaa mittausta, tai paikka on joki tai meri. Asemat mittaavat noin kymmenen päivän välein. |
 | Kortti ei näy | Päivitä selain tyhjentäen välimuisti (Ctrl+F5) tai käynnistä mobiilisovellus uudelleen. |
 
 Virheilmoitukseen voi liittää diagnostiikan: integraatiomerkinnän valikko (⋮) → **Lataa diagnostiikka**. Koordinaatit on poistettu siitä, mutta paikan ja järven nimi näkyvät.
@@ -174,7 +201,7 @@ Kalavahti shows, for each of your fishing spots in Finland, which species are pr
 ## Tietolähteet
 
 - [Suomenkalat.fi](https://suomenkalat.fi/api/): pyyntimitat, rauhoitusajat ja järvet (CC BY 4.0)
-- SYKE, Järvirekisteri ja Hydrologiarajapinta: veden lämpötila (CC BY 4.0)
+- SYKE, Järvirekisteri ja Hydrologiarajapinta: veden lämpötila ja jäänpaksuus (CC BY 4.0)
 - [Open-Meteo](https://open-meteo.com/): ilmanpaine ja tuuli (CC BY 4.0)
 - [Kalastusrajoitus.fi](https://kalastusrajoitus.fi/), Maa- ja metsätalousministeriö: rajoitusalueet WFS-rajapinnasta (CC BY 4.0)
 - Valtioneuvoston asetus kalastuksesta (1360/2015)

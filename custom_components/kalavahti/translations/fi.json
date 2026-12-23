@@ -140,6 +140,9 @@
       },
       "water_temperature": {
         "name": "Veden lämpötila"
+      },
+      "ice_thickness": {
+        "name": "Jäänpaksuus lähimmällä asemalla"
       }
     },
     "binary_sensor": {

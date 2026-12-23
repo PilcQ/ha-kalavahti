@@ -263,6 +263,10 @@ class OpenMeteoClient:
 
 SYKE_URL = "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata"
 SUURE_SURFACE_WATER_TEMP = 11
+# Lippu_Id of an ice row says what was measured.
+ICE_TOTAL = 41  # total thickness, cm
+ICE_WEAK = 43  # ice in sight, but too weak to walk on and measure
+ICE_CLEAR = 113  # thickness of the clear (steel) ice, cm
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,6 +277,17 @@ class Station:
     name: str
     latitude: float
     longitude: float
+
+
+@dataclass(frozen=True, slots=True)
+class IceReading:
+    """Latest ice observation of one SYKE station."""
+
+    station: Station
+    measured: str  # ISO date
+    thickness: int | None  # cm; None when the ice was too weak to measure
+    clear_ice: int | None  # cm, part of the thickness
+    weak: bool
 
 
 def ddmmss_to_degrees(value: Any) -> float:
@@ -345,3 +360,57 @@ class SykeClient:
             return str(rows[0]["Aika"]), float(rows[0]["Arvo"])
         except (KeyError, TypeError, ValueError):
             return None
+
+    async def async_get_ice(self, since: str) -> list[IceReading]:
+        """Latest ice observation of every station since an ISO date."""
+        kinds = " or ".join(
+            f"Lippu_Id eq {kind}" for kind in (ICE_TOTAL, ICE_WEAK, ICE_CLEAR)
+        )
+        rows = await self._get(
+            "Jaanpaksuus",
+            {
+                "$filter": f"Aika ge datetime'{since}T00:00:00' and ({kinds})",
+                "$expand": "Paikka",
+            },
+        )
+        return await asyncio.to_thread(parse_ice, rows)
+
+
+def parse_ice(rows: list[dict[str, Any]]) -> list[IceReading]:
+    """Combine the rows of each station's newest day. Run in an executor job."""
+    newest: dict[int, tuple[str, dict[int, int], dict[str, Any]]] = {}
+    for row in rows:
+        try:
+            station_id = int(row["Paikka_Id"])
+            day = str(row["Aika"])[:10]
+            kind, value = int(row["Lippu_Id"]), int(row["Arvo"])
+            place = row["Paikka"]
+        except (KeyError, TypeError, ValueError):
+            continue
+        known = newest.get(station_id)
+        if known is None or day > known[0]:
+            newest[station_id] = (day, {kind: value}, place)
+        elif day == known[0]:
+            known[1][kind] = value
+
+    readings: list[IceReading] = []
+    for station_id, (day, values, place) in newest.items():
+        thickness = values.get(ICE_TOTAL)
+        weak = ICE_WEAK in values
+        if thickness is None and not weak:
+            continue
+        try:
+            station = Station(
+                id=station_id,
+                name=str(place["Nimi"]).strip(),
+                latitude=ddmmss_to_degrees(place["KoordLat"]),
+                longitude=ddmmss_to_degrees(place["KoordLong"]),
+            )
+        except (KeyError, TypeError, ValueError):
+            continue
+        readings.append(
+            IceReading(
+                station, day, None if weak else thickness, values.get(ICE_CLEAR), weak
+            )
+        )
+    return readings

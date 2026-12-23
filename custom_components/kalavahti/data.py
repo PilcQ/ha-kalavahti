@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from typing import Any
 
@@ -16,7 +16,14 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .api import Lake, Station, SuomenkalatClient, SuomenkalatError, SykeClient
+from .api import (
+    IceReading,
+    Lake,
+    Station,
+    SuomenkalatClient,
+    SuomenkalatError,
+    SykeClient,
+)
 from .const import DOMAIN, LAKES_REFRESH, RESTRICTIONS_URL
 from .rules import RULES_VERIFIED, changed_species
 
@@ -26,6 +33,9 @@ STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.lakes"
 SIGNAL_RULES_UPDATED = f"{DOMAIN}_rules_updated"
 ISSUE_RULES_CHANGED = "rules_source_changed"
+ICE_REFRESH = timedelta(hours=12)
+# Stations measure on the 10th, 20th and 30th; older readings are not trusted.
+ICE_MAX_AGE = timedelta(days=14)
 
 
 class KalavahtiData:
@@ -48,6 +58,9 @@ class KalavahtiData:
         self._syke = SykeClient(async_get_clientsession(hass))
         self._stations: list[Station] | None = None
         self._stations_at: datetime | None = None
+        self._ice: list[IceReading] = []
+        self._ice_at: datetime | None = None
+        self._ice_lock = asyncio.Lock()
 
     async def async_get_lakes(self) -> list[Lake]:
         """Return the lake list from memory, storage or the API."""
@@ -98,6 +111,19 @@ class KalavahtiData:
             _LOGGER.debug("SYKE stations unavailable: %s", err)
             return self._stations or []
         return self._stations
+
+    async def async_get_ice(self) -> list[IceReading]:
+        """Recent ice readings of all stations, one request for every location."""
+        async with self._ice_lock:
+            now = dt_util.utcnow()
+            oldest = (now - ICE_MAX_AGE).date().isoformat()
+            if self._ice_at is None or now - self._ice_at >= ICE_REFRESH:
+                try:
+                    self._ice = await self._syke.async_get_ice(oldest)
+                    self._ice_at = now
+                except SuomenkalatError as err:
+                    _LOGGER.debug("Ice readings unavailable: %s", err)
+            return [r for r in self._ice if r.measured >= oldest]
 
     async def async_refresh_rules(self, *_: Any) -> None:
         """Fetch the API's rule texts and flag changes against the coded table.

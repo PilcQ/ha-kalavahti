@@ -127,3 +127,54 @@ async def test_syke(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) ->
     assert stations[0].id == 1658
     assert stations[0].latitude == pytest.approx(63.5414, abs=1e-3)
     assert await client.async_get_latest(1658) == ("2026-10-21T00:00:00", 6.8)
+
+
+def _ice_row(station: int, day: str, kind: int, value: int) -> dict:
+    """Row layout of Jaanpaksuus with $expand=Paikka (23.12.2026)."""
+    return {
+        "Paikka": {
+            "Paikka_Id": station,
+            "Nimi": "Unari, Sodankylä",
+            "KoordLat": "670813",
+            "KoordLong": "254450",
+        },
+        "Paikka_Id": station,
+        "Aika": f"{day}T00:00:00",
+        "Arvo": value,
+        "Lippu_Id": kind,
+    }
+
+
+async def test_syke_ice(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """The newest day of each station counts; too weak ice has no thickness."""
+    aioclient_mock.get(
+        f"{SYKE_URL}/Jaanpaksuus",
+        json={
+            "value": [
+                _ice_row(514, "2026-12-08", 43, 0),
+                _ice_row(514, "2026-12-19", 41, 30),
+                _ice_row(514, "2026-12-19", 113, 21),
+                _ice_row(401, "2026-12-10", 41, 5),
+                _ice_row(401, "2026-12-20", 43, 0),
+                _ice_row(500, "2026-12-20", 113, 7),  # no total: ignored
+                {"Paikka_Id": 1},
+            ]
+        },
+    )
+    client = SykeClient(async_get_clientsession(hass))
+    readings = {r.station.id: r for r in await client.async_get_ice("2026-12-09")}
+    assert readings.keys() == {514, 401}
+    good, weak = readings[514], readings[401]
+    assert (good.measured, good.thickness, good.clear_ice, good.weak) == (
+        "2026-12-19",
+        30,
+        21,
+        False,
+    )
+    assert good.station.latitude == pytest.approx(67.137, abs=1e-3)
+    assert (weak.thickness, weak.weak) == (None, True)
+    query = aioclient_mock.mock_calls[0][1].query
+    assert query["$filter"].startswith("Aika ge datetime'2026-12-09T00:00:00'")
+    assert query["$expand"] == "Paikka"

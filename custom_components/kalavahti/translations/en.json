@@ -140,6 +140,9 @@
       },
       "water_temperature": {
         "name": "Water temperature"
+      },
+      "ice_thickness": {
+        "name": "Ice thickness at the nearest station"
       }
     },
     "binary_sensor": {

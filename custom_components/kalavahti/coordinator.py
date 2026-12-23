@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import (
     HourlyWeather,
+    IceReading,
     OpenMeteoClient,
     Station,
     SuomenkalatError,
@@ -26,7 +27,7 @@ from .api import (
     haversine_km,
 )
 from .biteindex import BiteIndex, Conditions, best_window, compute
-from .const import DOMAIN
+from .const import CONF_WATER_TYPE, DOMAIN, WATER_LAKE
 from .data import get_data
 from .restrictions import Restriction, RestrictionClient
 from .solunar import Period, moon_phase, phase_name, solunar_periods
@@ -36,6 +37,7 @@ _LOGGER = logging.getLogger(__name__)
 UPDATE_INTERVAL = timedelta(minutes=30)
 FORECAST_HOURS = 48
 STATION_MAX_KM = 40
+ICE_STATION_MAX_KM = 60
 WATER_MAX_AGE = timedelta(days=3)
 
 
@@ -56,6 +58,14 @@ class BiteData:
     water_temp: float | None
     water_station: Station | None
     water_measured: str | None
+    air_temp: float | None = None
+    ice: IceReading | None = None
+    ice_km: float | None = None
+
+    @property
+    def on_ice(self) -> bool:
+        """Ice fishing model: a measured ice cover nearby."""
+        return self.ice is not None and bool(self.ice.thickness)
 
 
 def _sun_times(
@@ -74,6 +84,7 @@ def build_bite_data(
     latitude: float,
     longitude: float,
     water: tuple[Station, str, float] | None,
+    ice: tuple[IceReading, float] | None = None,
 ) -> BiteData:
     """Pure calculation, easy to test."""
     hour0 = now.replace(minute=0, second=0, microsecond=0)
@@ -84,13 +95,15 @@ def build_bite_data(
     sun_cache: dict[date, tuple[datetime | None, datetime | None]] = {}
 
     water_temp = water[2] if water else None
+    on_ice = ice is not None and bool(ice[0].thickness)
 
     def conditions(when: datetime) -> Conditions:
         i = index_by_ts.get(int(when.timestamp()))
-        pressure = change = wind = None
+        pressure = change = wind = air = None
         if i is not None:
             pressure = weather.pressure[i]
             wind = weather.wind_speed[i]
+            air = weather.temperature[i]
             if i >= 3 and pressure is not None and weather.pressure[i - 3] is not None:
                 change = pressure - weather.pressure[i - 3]
         day = when.date()
@@ -103,6 +116,8 @@ def build_bite_data(
             pressure_change_3h=change,
             wind_speed=wind,
             water_temp=water_temp,
+            air_temp=air,
+            ice=on_ice,
             sunrise=sunrise,
             sunset=sunset,
             periods=periods,
@@ -144,6 +159,9 @@ def build_bite_data(
         water_temp=water_temp,
         water_station=water[0] if water else None,
         water_measured=water[1] if water else None,
+        air_temp=current.air_temp,
+        ice=ice[0] if ice else None,
+        ice_km=round(ice[1], 1) if ice else None,
     )
 
 
@@ -207,6 +225,28 @@ class BiteCoordinator(DataUpdateCoordinator[BiteData]):
                 return None  # e.g. no measurements under ice
         return station, measured, temp
 
+    async def _async_ice(self) -> tuple[IceReading, float] | None:
+        """Nearest recent reading. The stations are on lakes, so lakes only."""
+        if self.config_entry.options.get(CONF_WATER_TYPE, WATER_LAKE) != WATER_LAKE:
+            return None
+        nearest = min(
+            (
+                (
+                    reading,
+                    haversine_km(
+                        self.latitude,
+                        self.longitude,
+                        reading.station.latitude,
+                        reading.station.longitude,
+                    ),
+                )
+                for reading in await get_data(self.hass).async_get_ice()
+            ),
+            key=lambda item: item[1],
+            default=None,
+        )
+        return nearest if nearest and nearest[1] <= ICE_STATION_MAX_KM else None
+
     async def _async_update_data(self) -> BiteData:
         try:
             weather = await self.weather_client.async_get_hourly(
@@ -215,8 +255,9 @@ class BiteCoordinator(DataUpdateCoordinator[BiteData]):
         except SuomenkalatError as err:
             raise UpdateFailed(str(err)) from err
         water = await self._async_water()
+        ice = await self._async_ice()
         return build_bite_data(
-            weather, dt_util.utcnow(), self.latitude, self.longitude, water
+            weather, dt_util.utcnow(), self.latitude, self.longitude, water, ice
         )
 
 

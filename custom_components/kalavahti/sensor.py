@@ -19,6 +19,7 @@ from homeassistant.const import (
     CONF_NAME,
     PERCENTAGE,
     EntityCategory,
+    UnitOfLength,
     UnitOfPressure,
     UnitOfTemperature,
 )
@@ -232,6 +233,7 @@ def _iso(when: datetime | None) -> str | None:
 
 def _bite_attrs(d: BiteData) -> dict[str, Any]:
     return {
+        "mode": "ice" if d.on_ice else "open_water",
         "rating": d.now.rating,
         "scores": d.now.scores,
         "weights": d.now.weights,
@@ -255,6 +257,7 @@ def _bite_attrs(d: BiteData) -> dict[str, Any]:
         "wind_speed": d.wind_speed,
         "wind_direction": d.wind_direction,
         "water_temperature": d.water_temp,
+        "air_temperature": d.air_temp,
     }
 
 
@@ -306,6 +309,29 @@ BITE_SENSORS: tuple[BiteSensorDescription, ...] = (
             "measured": d.water_measured,
             "source": "SYKE (CC BY 4.0)",
         },
+    ),
+    BiteSensorDescription(
+        # Unknown when the ice was too weak to measure, see `weak_ice`.
+        key="ice_thickness",
+        translation_key="ice_thickness",
+        icon="mdi:snowflake-alert",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.CENTIMETERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda d: d.ice.thickness if d.ice else None,
+        available_fn=lambda d: d.ice is not None,
+        attrs_fn=lambda d: (
+            {
+                "weak_ice": d.ice.weak,
+                "clear_ice_cm": d.ice.clear_ice,
+                "station": d.ice.station.name,
+                "distance_km": d.ice_km,
+                "measured": d.ice.measured,
+                "source": "SYKE (CC BY 4.0)",
+            }
+            if d.ice
+            else {}
+        ),
     ),
 )
 
