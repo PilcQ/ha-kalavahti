@@ -38,6 +38,8 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 🃏 Oma dashboard-kortti, joka asentuu integraation mukana | ✅ |
 | 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ |
 | 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ |
+| 🐠 Oma syönti-indeksi kuhalle, hauelle ja ahvenelle | ✅ |
+| 🏆 "Minne tänään?" -kortti, joka vertaa kalapaikkojasi | ✅ |
 | 🧊 Talvikalastus: lähin mitattu jäänpaksuus ja pilkkimiseen sopiva indeksi | ✅ |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ |
 
@@ -88,6 +90,7 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Seuraava sääntömuutos** | päivämäärä | Päivä, jolloin jokin rauhoitus alkaa tai päättyy |
 
 | **Syönti-indeksi** | 0–100 % | `mode` (`open_water` tai `ice`), `rating`, `scores` (tekijäkohtaiset pisteet), `weights` (tekijöiden painot prosentteina), `forecast` (48 h tunneittain), `solunar` (jaksot), `best_today_start`, `moon_phase`, `pressure_change_3h`, `wind_speed` |
+| **Syönti-indeksi, kuha / hauki / ahven** | 0–100 % | `rating`, `scores`, `weights`, `best_today_start`, `best_today_index` |
 | **Kalastuskeli** | huono / kohtalainen / hyvä / erinomainen | |
 | **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
 | **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
@@ -121,6 +124,14 @@ Jos jokin tekijä puuttuu, esimerkiksi veden lämpötila jääpeitteen aikana, m
 
 > [!WARNING]
 > Jäänpaksuus on mitattu yhdestä kohdasta, usein toiselta järveltä. Se ei kerro, kantaako jää omalla paikallasi. Mittaa jää aina itse.
+
+**Lajikohtaiset indeksit** käyttävät samoja tekijöitä, mutta painot ja parhaat olosuhteet vaihtelevat. Myös nämä ovat nyrkkisääntöjä, eivät mitattuja saalismääriä:
+
+| Laji | Paras valo | Paras veden lämpötila | Painottuu |
+|---|---|---|---|
+| Kuha | hämärä, myös yö | 15–24 °C | valo 35 % |
+| Hauki | hämärä, päivällä hyvä | 8–16 °C | veden lämpötila ja tuuli 20 % |
+| Ahven | päivä ja hämärä | 12–22 °C | valo 25 % |
 
 Solunar-jaksot ja kuun vaihe lasketaan paikallisesti ilman ulkoista palvelua. Sää päivitetään 30 minuutin välein.
 
@@ -168,11 +179,28 @@ entity: sensor.mokki_rauhoitetut_lajit_tanaan
 # title: Mökki        # oletuksena paikan nimi
 # show_sizes: false   # piilota alamitat
 # show_bite: false    # piilota syönti-indeksi
+# show_species: false # piilota kuhan, hauen ja ahvenen indeksit
 # show_ice: false     # piilota jäänpaksuus
 # show_restrictions: false  # piilota rajoitusalueet
 ```
 
 Kuva kortista on [yllä](#mitä-kalavahti-tekee). Kortti näyttää syönti-indeksin mittarina, varoituksen jos paikka on rajoitusalueella, 48 tunnin ennusteen pylväinä, tulevat solunar-jaksot, päivän parhaan ajan sekä rauhoitukset ja alamitat. Napauta indeksiä, niin näet, mistä pisteet tulevat. Päivämäärät, kellonajat ja luvut näkyvät Home Assistantin käyttäjäprofiilissasi valitussa muodossa.
+
+### Minne tänään?
+
+Toinen kortti vertaa kaikkia lisäämiäsi kalapaikkoja ja näyttää parhaan ensimmäisenä. Se kertoo myös, jos paikka on rajoitusalueella tai lähimmällä asemalla on heikkoa jäätä. Napauta paikkaa, niin näet sen indeksin historian.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/PilcQ/ha-kalavahti/main/docs/images/kalavahti-compare-card.png" alt="Minne tänään? -kortti: kalapaikat paremmuusjärjestyksessä" width="460">
+</p>
+
+Kortti löytyy korttivalikosta nimellä **Kalavahti: Minne tänään?**. YAML-muodossa:
+
+```yaml
+type: custom:kalavahti-compare-card
+# species: kuha        # all (oletus), kuha, hauki tai ahven
+# title: Minne tänään?
+```
 
 ## Vianetsintä
 

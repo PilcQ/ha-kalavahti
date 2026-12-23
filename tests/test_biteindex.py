@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from custom_components.kalavahti.biteindex import (
+    SPECIES,
     BiteIndex,
     Conditions,
     best_window,
@@ -97,3 +98,36 @@ def test_best_window() -> None:
     ]
     assert best_window(series, 2) == (NOW + timedelta(hours=1), 85)
     assert best_window(series[:1], 2) is None
+
+
+@pytest.mark.parametrize("species", SPECIES)
+def test_species_weights_add_up(species: str) -> None:
+    """Weights are per cent and every light and water value is covered."""
+    profile = SPECIES[species]
+    assert sum(profile.weights.values()) == 100
+    assert sum(profile.ice_weights.values()) == 100
+    assert (
+        profile.light.keys() == profile.ice_light.keys() == {"twilight", "day", "night"}
+    )
+    assert all(water_score(t, profile.water) is not None for t in range(-1, 35))
+
+
+def _value(species: str, hour: int, water: float) -> int:
+    """Index at a UTC hour when the sun is up 6–18."""
+    when = NOW.replace(hour=hour)
+    return compute(
+        Conditions(
+            when=when,
+            water_temp=water,
+            sunrise=NOW.replace(hour=6),
+            sunset=NOW.replace(hour=18),
+        ),
+        SPECIES[species],
+    ).value
+
+
+def test_species_differ() -> None:
+    """Zander likes the night, perch the day, pike cool water."""
+    assert _value("kuha", 23, 18) > _value("kuha", 12, 18)
+    assert _value("ahven", 12, 18) > _value("ahven", 23, 18)
+    assert _value("hauki", 12, 10) > _value("hauki", 12, 23)

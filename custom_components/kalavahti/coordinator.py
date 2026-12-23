@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 import logging
 from typing import Any
@@ -26,7 +26,7 @@ from .api import (
     SykeClient,
     haversine_km,
 )
-from .biteindex import BiteIndex, Conditions, best_window, compute
+from .biteindex import SPECIES, BiteIndex, Conditions, best_window, compute
 from .const import CONF_WATER_TYPE, DOMAIN, WATER_LAKE
 from .data import get_data
 from .restrictions import Restriction, RestrictionClient
@@ -39,6 +39,14 @@ FORECAST_HOURS = 48
 STATION_MAX_KM = 40
 ICE_STATION_MAX_KM = 60
 WATER_MAX_AGE = timedelta(days=3)
+
+
+@dataclass(frozen=True, slots=True)
+class SpeciesBite:
+    """Bite index of one species."""
+
+    now: BiteIndex
+    best_today: tuple[datetime, int] | None
 
 
 @dataclass(slots=True)
@@ -61,6 +69,7 @@ class BiteData:
     air_temp: float | None = None
     ice: IceReading | None = None
     ice_km: float | None = None
+    species: dict[str, SpeciesBite] = field(default_factory=dict)
 
     @property
     def on_ice(self) -> bool:
@@ -127,20 +136,27 @@ def build_bite_data(
     current = conditions(hour0)
     current.when = now
     now_index = compute(current)
-    hourly = [
-        compute(conditions(hour0 + timedelta(hours=h))) for h in range(FORECAST_HOURS)
-    ]
-
+    hours = [conditions(hour0 + timedelta(hours=h)) for h in range(FORECAST_HOURS)]
+    hourly = [compute(c) for c in hours]
     local_today = dt_util.as_local(now).date()
-    best_today = best_window(
-        hourly, 2, within=lambda b: dt_util.as_local(b.when).date() == local_today
-    ) or best_window(hourly[:24], 2)
+
+    def best(series: list[BiteIndex]) -> tuple[datetime, int] | None:
+        return best_window(
+            series, 2, within=lambda b: dt_util.as_local(b.when).date() == local_today
+        ) or best_window(series[:24], 2)
+
+    species = {
+        name: SpeciesBite(
+            compute(current, profile), best([compute(c, profile) for c in hours[:25]])
+        )
+        for name, profile in SPECIES.items()
+    }
 
     age = moon_phase(now)
     return BiteData(
         now=now_index,
         hourly=hourly,
-        best_today=best_today,
+        best_today=best(hourly),
         periods=[p for p in periods if p.end >= now],
         moon_phase=phase_name(age),
         moon_age=round(age * 29.53, 1),
@@ -162,6 +178,7 @@ def build_bite_data(
         air_temp=current.air_temp,
         ice=ice[0] if ice else None,
         ice_km=round(ice[1], 1) if ice else None,
+        species=species,
     )
 
 

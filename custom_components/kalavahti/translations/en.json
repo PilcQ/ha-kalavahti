@@ -143,6 +143,15 @@
       },
       "ice_thickness": {
         "name": "Ice thickness at the nearest station"
+      },
+      "bite_index_kuha": {
+        "name": "Bite index, zander"
+      },
+      "bite_index_hauki": {
+        "name": "Bite index, pike"
+      },
+      "bite_index_ahven": {
+        "name": "Bite index, perch"
       }
     },
     "binary_sensor": {

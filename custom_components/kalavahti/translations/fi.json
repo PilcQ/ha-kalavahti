@@ -143,6 +143,15 @@
       },
       "ice_thickness": {
         "name": "Jäänpaksuus lähimmällä asemalla"
+      },
+      "bite_index_kuha": {
+        "name": "Syönti-indeksi, kuha"
+      },
+      "bite_index_hauki": {
+        "name": "Syönti-indeksi, hauki"
+      },
+      "bite_index_ahven": {
+        "name": "Syönti-indeksi, ahven"
       }
     },
     "binary_sensor": {
