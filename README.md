@@ -26,6 +26,8 @@
 > [!NOTE]
 > Kalavahti haetaan Home Assistant Marketplacen katalogiin tammikuussa 2027. Siihen asti sen voi lisätä mukautettuna repona.
 
+> 🌐 **Esittely kuvien kanssa:** [mitä integraatio tekee ja miten saat sen käyttöön](https://www.kulppalabs.fi/home-assistant/kalavahti/) (Kulppa Labs)
+
 ## Mitä Kalavahti tekee
 
 Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
@@ -184,6 +186,8 @@ pytest
 ```
 
 ## Tuki
+
+Lisää integraatioita ja puhelinsovelluksia: [Kulppa Labs](https://www.kulppalabs.fi/home-assistant/).
 
 Jos löydät virheen tai sinulla on idea, avaa [issue](https://github.com/PilcQ/ha-kalavahti/issues). Jos Kalavahti on sinulle hyödyllinen, voit tarjota kahvit:
 
