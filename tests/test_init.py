@@ -38,3 +38,22 @@ async def test_setup_unload_and_card(hass: HomeAssistant, hass_client) -> None:
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert entry.state is ConfigEntryState.NOT_LOADED
+
+
+async def test_last_removed_location_deletes_lake_list(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    entries = [MockConfigEntry(domain=DOMAIN, data={}) for _ in range(2)]
+    for entry in entries:
+        entry.add_to_hass(hass)
+    hass_storage[f"{DOMAIN}.lakes"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.lakes",
+        "data": {},
+    }
+    await hass.config_entries.async_remove(entries[0].entry_id)
+    await hass.async_block_till_done()
+    assert f"{DOMAIN}.lakes" in hass_storage
+    await hass.config_entries.async_remove(entries[1].entry_id)
+    await hass.async_block_till_done()
+    assert f"{DOMAIN}.lakes" not in hass_storage

@@ -25,7 +25,7 @@ from typing import Any
 
 import aiohttp
 
-from .api import REQUEST_TIMEOUT, SuomenkalatError
+from .api import REQUEST_TIMEOUT, SuomenkalatError, error_text
 
 # TODO(2027-02): retry HTTPS. On 16.12.2026 https://avoinkara.mmm.fi had a
 # certificate for another host (ERR_CERT_COMMON_NAME_INVALID), so HTTP is used.
@@ -313,7 +313,9 @@ class RestrictionClient:
                 resp.raise_for_status()
                 payload = await asyncio.to_thread(json.loads, await resp.read())
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise SuomenkalatError(f"Kalastusrajoitus WFS failed: {err}") from err
+            raise SuomenkalatError(
+                f"Kalastusrajoitus WFS failed: {error_text(err)}"
+            ) from None
         if not isinstance(payload, dict):
             raise SuomenkalatError("Kalastusrajoitus WFS returned no GeoJSON")
         return await asyncio.to_thread(parse_features, payload, lat, lon)
