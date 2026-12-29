@@ -13,7 +13,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, RULES_REFRESH
 from .coordinator import BiteCoordinator, RestrictionCoordinator, restriction_store
-from .data import get_data
+from .data import get_data, shared_store
 from .frontend import async_register_card
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -82,6 +82,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) -
 async def async_remove_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) -> None:
     """Delete the location's saved restriction areas."""
     await restriction_store(hass, entry.entry_id).async_remove()
+    # The lake list is shared by all locations: it goes with the last one.
+    if not any(
+        other.entry_id != entry.entry_id
+        for other in hass.config_entries.async_entries(DOMAIN)
+    ):
+        await shared_store(hass).async_remove()
+        hass.data.pop(DOMAIN, None)
 
 
 async def _async_reload(hass: HomeAssistant, entry: KalavahtiConfigEntry) -> None:

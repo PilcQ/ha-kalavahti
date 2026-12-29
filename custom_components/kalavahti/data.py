@@ -38,6 +38,11 @@ ICE_REFRESH = timedelta(hours=12)
 ICE_MAX_AGE = timedelta(days=14)
 
 
+def shared_store(hass: HomeAssistant) -> Store[dict[str, Any]]:
+    """The lake list, shared by all locations."""
+    return Store(hass, STORAGE_VERSION, STORAGE_KEY)
+
+
 class KalavahtiData:
     """Holds the lake register once for every config entry.
 
@@ -49,7 +54,7 @@ class KalavahtiData:
         """Initialise the shared cache."""
         self.hass = hass
         self.client = SuomenkalatClient(async_get_clientsession(hass))
-        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._store = shared_store(hass)
         self._lakes: list[Lake] | None = None
         self._lock = asyncio.Lock()
         self.rules_texts: dict[str, dict[str, str]] = {}

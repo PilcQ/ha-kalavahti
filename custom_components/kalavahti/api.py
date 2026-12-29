@@ -19,6 +19,13 @@ REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
 _UNNAMED = re.compile(r"^\d{7} \d{7}$")
 
 
+def error_text(err: BaseException) -> str:
+    """A failed request without its address, which can hold coordinates."""
+    if isinstance(err, aiohttp.ClientResponseError):
+        return f"HTTP {err.status}"
+    return type(err).__name__
+
+
 class SuomenkalatError(Exception):
     """Raised when the API cannot be reached or returns bad data."""
 
@@ -180,7 +187,9 @@ class SuomenkalatClient:
                 resp.raise_for_status()
                 payload = await asyncio.to_thread(json.loads, await resp.read())
         except (TimeoutError, aiohttp.ClientError, ValueError) as err:
-            raise SuomenkalatError(f"Fetching {url} failed: {err}") from err
+            raise SuomenkalatError(
+                f"Fetching {url} failed: {error_text(err)}"
+            ) from None
         if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
             raise SuomenkalatError(f"Unexpected response from {url}")
         return payload
@@ -256,7 +265,9 @@ class OpenMeteoClient:
             KeyError,
             TypeError,
         ) as err:
-            raise SuomenkalatError(f"Open-Meteo request failed: {err}") from err
+            raise SuomenkalatError(
+                f"Open-Meteo request failed: {error_text(err)}"
+            ) from None
 
 
 # --- Water temperature: SYKE hydrology API (CC BY 4.0) -----------------------
@@ -317,7 +328,7 @@ class SykeClient:
                 url = payload.get("odata.nextLink") or ""
                 params = {}
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-            raise SuomenkalatError(f"SYKE request failed: {err}") from err
+            raise SuomenkalatError(f"SYKE request failed: {error_text(err)}") from None
         return rows
 
     async def async_get_stations(self) -> list[Station]:
