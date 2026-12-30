@@ -115,11 +115,13 @@ def test_bbox() -> None:
 
 @pytest.mark.real_clients
 async def test_client(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
-    """WFS request uses GeoJSON in lon/lat order over HTTP."""
+    """WFS request uses GeoJSON in lon/lat order over verified HTTPS."""
     aioclient_mock.get(WFS_URL, json=RESTRICTION_GEOJSON)
     items = await RestrictionClient(async_get_clientsession(hass)).async_get(61.5, 24.0)
     assert items[0].inside
-    query = aioclient_mock.mock_calls[0][1].query
+    url = aioclient_mock.mock_calls[0][1]
+    assert url.scheme == "https"
+    query = url.query
     assert query["outputFormat"] == "application/json"
     assert query["bbox"].endswith(",EPSG:4326")
     assert query["typeNames"] == "avoin:kalastusrajoitus"

@@ -9,7 +9,7 @@ Fields used (checked against live data 16.12.2026): KIELLONTUNNUS (id; one
 restriction can have many polygons), KIELLONNIMI, KIELLONVOIMASSAOLO (bans
 and their seasons as text), KIELLONLISATIETO, KIELLONVOIMAANTULOPVM,
 KIELLONPAATTYMISPVM, VIIMEISINPAIVITYS. Geometry checks are done locally.
-The service has no valid HTTPS certificate, so it is read over HTTP.
+The request holds the fishing location, so it must always go over verified HTTPS.
 """
 
 from __future__ import annotations
@@ -27,9 +27,9 @@ import aiohttp
 
 from .api import REQUEST_TIMEOUT, SuomenkalatError, error_text
 
-# TODO(2027-02): retry HTTPS. On 16.12.2026 https://avoinkara.mmm.fi had a
-# certificate for another host (ERR_CERT_COMMON_NAME_INVALID), so HTTP is used.
-WFS_URL = "http://avoinkara.mmm.fi/geoserver/wfs"
+# The official name avoinkara.mmm.fi is an alias of this host, but the
+# certificate is valid only for this name.
+WFS_URL = "https://avoinkara-mmm.ruokavirasto-awsa.com/geoserver/wfs"
 LAYER = "avoin:kalastusrajoitus"
 NEARBY_KM = 2.0
 MAX_FEATURES = 200
