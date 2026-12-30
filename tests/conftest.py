@@ -205,6 +205,10 @@ def mock_restrictions_api(
 PARSERS = [
     "custom_components.kalavahti.api.parse_lakes",
     "custom_components.kalavahti.api.parse_ice",
+    "custom_components.kalavahti.config_flow.nearest_lakes",
+    "custom_components.kalavahti.config_flow.search_lakes",
+    "custom_components.kalavahti.data.lakes_from_storage",
+    "custom_components.kalavahti.data.lakes_to_storage",
     "custom_components.kalavahti.restrictions.parse_features",
 ]
 

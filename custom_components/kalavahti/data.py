@@ -43,6 +43,16 @@ def shared_store(hass: HomeAssistant) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, STORAGE_KEY)
 
 
+def lakes_from_storage(rows: list[dict[str, Any]]) -> list[Lake]:
+    """Rebuild the saved lakes. Slow: run it in an executor job."""
+    return [Lake(**row) for row in rows]
+
+
+def lakes_to_storage(lakes: list[Lake]) -> list[dict[str, Any]]:
+    """JSON-safe copy of every lake. Slow: run it in an executor job."""
+    return [asdict(lake) for lake in lakes]
+
+
 class KalavahtiData:
     """Holds the lake register once for every config entry.
 
@@ -77,7 +87,9 @@ class KalavahtiData:
             fetched_at = None
             if cached:
                 fetched_at = dt_util.parse_datetime(cached.get("fetched_at", ""))
-                self._lakes = [Lake(**row) for row in cached.get("lakes", [])]
+                self._lakes = await self.hass.async_add_executor_job(
+                    lakes_from_storage, cached.get("lakes", [])
+                )
 
             stale = fetched_at is None or dt_util.utcnow() - fetched_at > LAKES_REFRESH
             if self._lakes and not stale:
@@ -95,7 +107,9 @@ class KalavahtiData:
             await self._store.async_save(
                 {
                     "fetched_at": dt_util.utcnow().isoformat(),
-                    "lakes": [asdict(lake) for lake in lakes],
+                    "lakes": await self.hass.async_add_executor_job(
+                        lakes_to_storage, lakes
+                    ),
                 }
             )
             return lakes
