@@ -184,8 +184,8 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
         except SuomenkalatError:
             return self.async_abort(reason="cannot_connect")
 
-        nearest = nearest_lakes(
-            lakes, self._latitude, self._longitude, NEAREST_LAKES_LIMIT
+        nearest = await self.hass.async_add_executor_job(
+            nearest_lakes, lakes, self._latitude, self._longitude, NEAREST_LAKES_LIMIT
         )
         self._candidates = {lake.key: lake for lake, _ in nearest}
         options = [
@@ -219,7 +219,9 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
                 lakes = await self._lakes()
             except SuomenkalatError:
                 return self.async_abort(reason="cannot_connect")
-            found = search_lakes(lakes, user_input[CONF_QUERY], LAKE_SEARCH_LIMIT)
+            found = await self.hass.async_add_executor_job(
+                search_lakes, lakes, user_input[CONF_QUERY], LAKE_SEARCH_LIMIT
+            )
             if found:
                 if self._origin is None:
                     self._source_type = SOURCE_LAKE
