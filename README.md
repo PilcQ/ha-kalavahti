@@ -23,9 +23,6 @@
   <a href="https://www.buymeacoffee.com/pilcq"><img src="https://img.shields.io/badge/Buy%20me%20a%20coffee-pilcq-FFDD00?logo=buymeacoffee&logoColor=black" alt="Buy Me a Coffee"></a>
 </p>
 
-> [!NOTE]
-> Kalavahti haetaan Home Assistant Marketplacen katalogiin tammikuussa 2027. Siihen asti sen voi lisätä mukautettuna repona.
-
 > 🌐 **Esittely kuvien kanssa:** [mitä integraatio tekee ja miten saat sen käyttöön](https://www.kulppalabs.fi/home-assistant/kalavahti/) (Kulppa Labs)
 
 ## Mitä Kalavahti tekee
