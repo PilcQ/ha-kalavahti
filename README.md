@@ -5,8 +5,8 @@
 <h1 align="center">Kalavahti</h1>
 
 <p align="center">
-🎣 Home Assistant -integraatio: kalojen rauhoitusajat ja alamitat, syönti-indeksi sekä kalastusrajoitusalueet Suomen vesille.<br>
-<em>Fishing rules, bite index & restriction areas for Finland.</em>
+🎣 Home Assistant -integraatio: kalojen rauhoitusajat ja alamitat, syönti-indeksi, viehesuositus sekä kalastusrajoitusalueet Suomen vesille.<br>
+<em>Fishing rules, bite index, lure advice & restriction areas for Finland.</em>
 </p>
 
 <p align="center">
@@ -36,6 +36,7 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 🐟 Tänään rauhoitetut lajit ja alamitat | ✅ |
 | 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ |
 | 🐠 Oma syönti-indeksi kuhalle, hauelle ja ahvenelle | ✅ |
+| 🎨 "Vieherasia": viehe-, perho- ja verkkosuositus järven humuksen ja näkösyvyyden mukaan | ✅ |
 | 🏆 "Minne tänään?" -kortti, joka vertaa kalapaikkojasi | ✅ |
 | 🧊 Talvikalastus: lähin mitattu jäänpaksuus ja pilkkimiseen sopiva indeksi | ✅ |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ |
@@ -72,9 +73,9 @@ Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoi
 - **Hae järveä:** nimellä tai kunnalla kaikista 29 584 yli hehtaarin järvestä.
 - **Muu paikka kartalta:** esimerkiksi mökki. Lähimmät järvet ehdotetaan samoin.
 
-Lopuksi valitaan vesityyppi (järvi, joki tai meri) ja se, kuuluuko paikka Vuoksen vesistöön, koska ne vaikuttavat valtakunnallisiin sääntöihin. Lisää integraatio uudelleen jokaista uutta paikkaa varten.
+Lopuksi valitaan vesityyppi (järvi, joki tai meri) ja se, kuuluuko paikka Vuoksen vesistöön, koska ne vaikuttavat valtakunnallisiin sääntöihin. **Veden väri** vaikuttaa viehesuositukseen. Jätä se automaattiseksi, niin Kalavahti käyttää SYKEn mittauksia, tai valitse itse, jos järveltäsi ei ole mittauksia. Lisää integraatio uudelleen jokaista uutta paikkaa varten.
 
-Järven tai sijainnin voi vaihtaa myöhemmin integraatiomerkinnän valikosta (⋮) kohdasta **Uudelleenmääritä**. Entiteettien tunnukset säilyvät, joten automaatiot ja kojelaudat toimivat edelleen. Vesityypin ja Vuoksen vesistön voi muuttaa myös kohdasta **Määrittele**.
+Järven tai sijainnin voi vaihtaa myöhemmin integraatiomerkinnän valikosta (⋮) kohdasta **Uudelleenmääritä**. Entiteettien tunnukset säilyvät, joten automaatiot ja kojelaudat toimivat edelleen. Vesityypin, veden värin ja Vuoksen vesistön voi muuttaa myös kohdasta **Määrittele**.
 
 ## Sensorit
 
@@ -92,6 +93,7 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
 | **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
 | **Jäänpaksuus lähimmällä asemalla** | cm | `weak_ice` (jää on liian heikkoa mitattavaksi, tila on silloin tuntematon), `clear_ice_cm` (teräsjää), `station`, `distance_km`, `measured`. Vain järvipaikoille, enintään 60 km:n päästä ja enintään 14 päivää vanha |
+| **Viehesuositus** | esim. "Kuha: Jigi 10–12 cm" | `water_class` (`clear`, `brown`, `dark`, `turbid` tai tyhjä), `colour_mg_pt` (väriluku), `secchi_m` (näkösyvyys), `lake_type`, `max_depth_m`, `mode`, `methods` (pyyntitavat ja niiden suositukset), `reasons` (perustelut) |
 | **Painemuutos (3 h)** | hPa | diagnostiikka |
 | **Kalastusrajoitusalue** (binary) | päällä, jos paikka on rajoitusalueella, jonka kielto on voimassa tänään | `restrictions` (nimi, kiellot ja niiden kaudet, lisätieto, voimassa asti), `nearby` ja `nearby_count` (alueet 2 km:n säteellä), `last_checked` ja `check_failed` (rajapinta ei vastannut, tieto on aiemmasta hausta) |
 
@@ -133,6 +135,21 @@ Jos jokin tekijä puuttuu, esimerkiksi veden lämpötila jääpeitteen aikana, m
 Solunar-jaksot ja kuun vaihe lasketaan paikallisesti ilman ulkoista palvelua. Sää päivitetään 30 minuutin välein.
 
 **Miten säännöt pysyvät ajan tasalla:** Suomenkalat.fi julkaisee säännöt tekstinä, joten Kalavahdissa on niistä rakenteinen taulukko. Kalavahti vertaa sitä rajapinnan tekstiin kahdesti päivässä. Jos lähteen teksti muuttuu, Home Assistant näyttää korjausilmoituksen, jossa kerrotaan, minkä lajien säännöt muuttuivat.
+
+### Miten viehesuositus syntyy
+
+| Tieto | Lähde | Mihin vaikuttaa |
+|---|---|---|
+| Humus (väriluku) ja näkösyvyys | SYKEn vedenlaaturekisteri, viimeisten noin 10 vuoden mediaani | Vieheen väri ja syvyys |
+| Järven suurin syvyys | Järvirekisteri | Syvyys ei koskaan ylitä järven syvyyttä |
+| Veden lämpötila | SYKEn mittausasema, muuten arvio vuodenajasta | Uittonopeus ja syvyys |
+| Hämärä ja yö | Auringon asema | Kuhan syvyys |
+| Rauhoitukset ja alamitat | Kalavahdin sääntötaulukko | Kokonaan rauhoitettu laji jää pois, alamitta näkyy kortissa |
+
+Vesi luokitellaan väriluvun mukaan: alle 30 mg Pt/l on kirkas, 30–90 ruskehtava ja yli 90 tumma. Jos vesi on sameaa ilman humusta, se on oma luokkansa. SYKEn rekisterissä on humustyyppi tai tuore mittaus noin 4 400 järvestä. Muilla järvillä, joilla ja merellä valitse veden väri paikan asetuksista. Muuten suositus tehdään ruskehtavalle vedelle, ja kortti kertoo sen.
+
+> [!NOTE]
+> Suositukset ovat nyrkkisääntöjä, eivät mitattuja saalismääriä. Epävarmimpia ovat tarkat syvyydet ja verkkolangan väri. Kalavahti ei tiedä, mitä lajeja vedessä elää, eikä sitä, mikä pyynti on alueella sallittu. Tarkista solmuväli- ja verkkorajoitukset ennen pyyntiä.
 
 ## Ilmoitus rauhoituksen muuttuessa
 
@@ -199,6 +216,26 @@ type: custom:kalavahti-compare-card
 # title: Minne tänään?
 ```
 
+### Vieherasia
+
+Kolmas kortti kertoo, millä kannattaa kalastaa: heittoviehe, perho, vetouistin tai verkko, ja talvikaudella myös pilkki ja jääverkko. Valitse pyyntitapa ja laji napauttamalla. Kortti näyttää välineen, koon, värin, uittotavan ja syvyyden, kaksi vaihtoehtoa sekä perustelut.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/PilcQ/ha-kalavahti/main/docs/images/kalavahti-lure-card.png" alt="Vieherasia-kortti: jigi kuhalle tummassa humusvedessä" width="460">
+  <br><em>Vieherasia: järven tiedot ovat SYKEn mittauksia, kesäilta on esimerkki</em>
+</p>
+
+Kortti löytyy korttivalikosta nimellä **Kalavahti: Vieherasia**. YAML-muodossa:
+
+```yaml
+type: custom:kalavahti-lure-card
+entity: sensor.mokki_viehesuositus
+# method: casting      # aluksi: casting, fly, trolling, net, ice_fishing tai ice_net
+# species: kuha        # aluksi: kuha, hauki, ahven, siika, made tai kirjolohi
+# show_why: false      # perustelut piilossa aluksi
+# title: Vieherasia
+```
+
 ## Vianetsintä
 
 | Ongelma | Mitä tehdä |
@@ -208,6 +245,7 @@ type: custom:kalavahti-compare-card
 | Veden lämpötila puuttuu | 40 km:n säteellä ei ole SYKEn mittausasemaa, tai mittaus on yli kolme päivää vanha, kuten usein jääpeitteen aikana. |
 | "Rajoitusalueita ei voitu tarkistaa" | Ministeriön rajapinta ei vastaa. Kalavahti yrittää uudelleen puolen tunnin välein ja näyttää viimeksi haetun tiedon enintään 14 päivää. Tarkista paikka itse osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/). |
 | Jäänpaksuus puuttuu | 60 km:n säteellä ei ole alle 14 päivää vanhaa mittausta, tai paikka on joki tai meri. Asemat mittaavat noin kymmenen päivän välein. |
+| "Veden väriä ei tiedetä" | SYKEllä ei ole järvestä mittauksia, tai paikka on joki tai meri. Valitse veden väri paikan valikosta (⋮) kohdasta **Määrittele**. Uuden paikan mittausten haku kestää hetken. |
 | Kortti ei näy | Päivitä selain tyhjentäen välimuisti (Ctrl+F5) tai käynnistä mobiilisovellus uudelleen. |
 
 Virheilmoitukseen voi liittää diagnostiikan: integraatiomerkinnän valikko (⋮) → **Lataa diagnostiikka**. Koordinaatit on poistettu siitä, mutta paikan ja järven nimi näkyvät.
@@ -221,17 +259,19 @@ Virheilmoitukseen voi liittää diagnostiikan: integraatiomerkinnän valikko (�
 
 ## In English
 
-Kalavahti shows, for each of your fishing spots in Finland, which species are protected today, the minimum sizes, a bite index (pressure trend, solunar, wind, light and water temperature) and whether a fishing restriction area applies. Add it under **Settings → Devices & services → Add integration → Kalavahti**. The dashboard card is bundled with the integration.
+Kalavahti shows, for each of your fishing spots in Finland, which species are protected today, the minimum sizes, a bite index (pressure trend, solunar, wind, light and water temperature) and whether a fishing restriction area applies. It also recommends lures, flies and nets based on the lake's humus content and clarity. Add it under **Settings → Devices & services → Add integration → Kalavahti**. The dashboard card is bundled with the integration.
 
 ## Tietolähteet
 
 - [Suomenkalat.fi](https://suomenkalat.fi/api/): pyyntimitat, rauhoitusajat ja järvet (CC BY 4.0)
 - SYKE, Järvirekisteri ja Hydrologiarajapinta: veden lämpötila ja jäänpaksuus (CC BY 4.0)
+- SYKE, pintavesien tilan tietojärjestelmä (VESLA): järven humustyyppi, väriluku ja näkösyvyys (CC BY 4.0)
+- Viehesuosituksen taustaa: [kalojen silmät kirkkaassa ja humusjärvessä](https://doi.org/10.1111/jfb.13759) ja [sisävesien kuha, taustaselvitys](https://www.metsa.fi/wp-content/uploads/2023/04/sisavesien_kuha.pdf) (verkon solmuväli)
 - [Open-Meteo](https://open-meteo.com/): ilmanpaine ja tuuli (CC BY 4.0)
 - [Kalastusrajoitus.fi](https://kalastusrajoitus.fi/), Maa- ja metsätalousministeriö: rajoitusalueet WFS-rajapinnasta (CC BY 4.0)
 - Valtioneuvoston asetus kalastuksesta (1360/2015)
 
-Data haetaan harvoin ja tallennetaan välimuistiin: järvilista kerran viikossa, säännöt ja rajoitusalueet kahdesti päivässä ja sää puolen tunnin välein.
+Data haetaan harvoin ja tallennetaan välimuistiin: järvilista kerran viikossa, säännöt ja rajoitusalueet kahdesti päivässä, vedenlaatu kerran kuussa ja sää puolen tunnin välein.
 
 ## Kehitys
 

@@ -56,12 +56,14 @@
         "data": {
           "name": "Name",
           "water_type": "Water type",
-          "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)"
+          "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)",
+          "water_colour": "Water colour"
         },
         "data_description": {
           "name": "Shown as the device and card name.",
           "water_type": "Some minimum sizes and closed seasons differ between lakes, rivers and the sea.",
-          "vuoksi_watershed": "Landlocked salmon and Saimaa char, for example, have their own rules in the Vuoksi watershed."
+          "vuoksi_watershed": "Landlocked salmon and Saimaa char, for example, have their own rules in the Vuoksi watershed.",
+          "water_colour": "Affects the lure's colour and depth. Automatic uses SYKE's measurements, which cover about 4,400 lakes."
         }
       },
       "reconfigure": {
@@ -89,11 +91,13 @@
         "title": "Location details",
         "data": {
           "water_type": "Water type",
-          "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)"
+          "vuoksi_watershed": "Part of the Vuoksi watershed (e.g. Saimaa)",
+          "water_colour": "Water colour"
         },
         "data_description": {
           "water_type": "Some minimum sizes and closed seasons differ between lakes, rivers and the sea.",
-          "vuoksi_watershed": "Landlocked salmon and Saimaa char, for example, have their own rules in the Vuoksi watershed."
+          "vuoksi_watershed": "Landlocked salmon and Saimaa char, for example, have their own rules in the Vuoksi watershed.",
+          "water_colour": "Affects the lure's colour and depth. Automatic uses SYKE's measurements, which cover about 4,400 lakes."
         }
       }
     }
@@ -104,6 +108,15 @@
         "lake": "Lake",
         "river": "River or brook",
         "sea": "Sea"
+      }
+    },
+    "water_colour": {
+      "options": {
+        "auto": "Automatic (SYKE measurements)",
+        "clear": "Clear (visibility over 2.5 m)",
+        "brown": "Brownish (visibility 1.5–2.5 m)",
+        "dark": "Dark humic water (visibility under 1.5 m)",
+        "turbid": "Murky (clay or algae)"
       }
     }
   },
@@ -152,6 +165,9 @@
       },
       "bite_index_ahven": {
         "name": "Bite index, perch"
+      },
+      "lure": {
+        "name": "Lure recommendation"
       }
     },
     "binary_sensor": {

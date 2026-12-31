@@ -46,7 +46,11 @@ async def test_home_flow(hass: HomeAssistant, mock_lakes: AsyncMock) -> None:
     assert result["title"] == "Koti"
     assert result["data"]["lake_name"] == "Pyhäjärvi"
     assert result["data"]["source_type"] == "home"
-    assert result["options"] == {"water_type": "lake", "vuoksi_watershed": False}
+    assert result["options"] == {
+        "water_type": "lake",
+        "vuoksi_watershed": False,
+        "water_colour": "auto",
+    }
 
 
 async def test_place_flow_without_lake(
@@ -137,10 +141,15 @@ async def test_options_flow(hass: HomeAssistant) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["step_id"] == "init"
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"water_type": "river", "vuoksi_watershed": True}
+        result["flow_id"],
+        {"water_type": "river", "vuoksi_watershed": True, "water_colour": "dark"},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {"water_type": "river", "vuoksi_watershed": True}
+    assert entry.options == {
+        "water_type": "river",
+        "vuoksi_watershed": True,
+        "water_colour": "dark",
+    }
 
 
 async def test_search_from_nearest_list(
@@ -236,6 +245,7 @@ async def test_reconfigure_keeps_entities(
         "name": "Saimaa",
         "water_type": "river",
         "vuoksi_watershed": True,
+        "water_colour": "auto",
     }
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
@@ -250,7 +260,11 @@ async def test_reconfigure_keeps_entities(
     assert entry.title == "Saimaa"
     assert entry.unique_id == LAKES[0].key
     assert entry.data["lake_name"] == "Saimaa"
-    assert entry.options == {"water_type": "lake", "vuoksi_watershed": True}
+    assert entry.options == {
+        "water_type": "lake",
+        "vuoksi_watershed": True,
+        "water_colour": "auto",
+    }
     assert entry.runtime_data is not old_runtime
     assert entry.runtime_data.bite.latitude == LAKES[0].latitude
     assert {

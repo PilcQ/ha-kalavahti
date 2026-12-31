@@ -12,7 +12,13 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.typing import ConfigType
 
 from .const import DOMAIN, RULES_REFRESH
-from .coordinator import BiteCoordinator, RestrictionCoordinator, restriction_store
+from .coordinator import (
+    BiteCoordinator,
+    RestrictionCoordinator,
+    WaterCoordinator,
+    restriction_store,
+    water_store,
+)
 from .data import get_data, shared_store
 from .frontend import async_register_card
 
@@ -27,6 +33,7 @@ class KalavahtiRuntime:
 
     bite: BiteCoordinator
     restrictions: RestrictionCoordinator
+    water: WaterCoordinator
 
 
 type KalavahtiConfigEntry = ConfigEntry[KalavahtiRuntime]
@@ -57,10 +64,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) ->
     await bite.async_refresh()
     await restrictions.async_load_saved()
     await restrictions.async_refresh()
-    entry.runtime_data = KalavahtiRuntime(bite, restrictions)
+    water = WaterCoordinator(hass, entry)
+    await water.async_load_saved()
+    entry.runtime_data = KalavahtiRuntime(bite, restrictions, water)
 
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Four slow requests once a month: never wait for them during the setup.
+    entry.async_create_background_task(
+        hass, water.async_refresh(), f"{DOMAIN}_water_quality"
+    )
     return True
 
 
@@ -80,8 +93,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) -
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) -> None:
-    """Delete the location's saved restriction areas."""
+    """Delete the location's saved restriction areas and water quality."""
     await restriction_store(hass, entry.entry_id).async_remove()
+    await water_store(hass, entry.entry_id).async_remove()
     # The lake list is shared by all locations: it goes with the last one.
     if not any(
         other.entry_id != entry.entry_id

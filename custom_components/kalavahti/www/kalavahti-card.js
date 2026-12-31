@@ -15,8 +15,16 @@
  *   type: custom:kalavahti-compare-card
  *   species: all          # optional: all, kuha, hauki or ahven
  *   title: Minne tänään?  # optional
+ *
+ * "Vieherasia" recommends lures, flies and nets for one location:
+ *   type: custom:kalavahti-lure-card
+ *   entity: sensor.mokki_viehesuositus  # any Kalavahti sensor of the location
+ *   method: casting       # optional: casting, fly, trolling, net, ice_fishing or ice_net
+ *   species: kuha         # optional: kuha, hauki, ahven, siika, made or kirjolohi
+ *   show_why: true        # optional: reasons open at first
+ *   title: Vieherasia     # optional
  */
-const CARD_VERSION = "1.4.0";
+const CARD_VERSION = "1.5.0";
 
 // Dates, times and numbers follow the user's Home Assistant settings
 // (Profile > language, number, time and date format, time zone).
@@ -96,6 +104,10 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({
 const scoreColor = (v) => v >= 70 ? "var(--success-color, #2e7d32)" : v >= 50 ? "#7cb342"
   : v >= 30 ? "var(--warning-color, #f9a825)" : "var(--error-color, #c62828)";
 
+// Drawing again loses the keyboard focus. ha-card shows its content only after
+// its own drawing, so the new button cannot take the focus before that.
+const refocus = (root, selector) => requestAnimationFrame(() => root.querySelector(selector)?.focus());
+
 const missing = (st) => !st || st.state === "unavailable" || st.state === "unknown";
 
 // A location's sensors, found through the device they share.
@@ -111,6 +123,7 @@ const sensorsOf = (hass, deviceId) => {
     const a = st.attributes;
     const key = ent.translation_key || "";
     if (id.startsWith("binary_sensor.")) out.restriction = st;
+    else if (key === "lure") out.lure = st;
     else if (key === "bite_index" || "forecast" in a) out.bite = st;
     else if (key.startsWith("bite_index_")) out.species[key.slice("bite_index_".length)] = st;
     else if (key === "ice_thickness" || "weak_ice" in a) out.ice = st;
@@ -162,7 +175,7 @@ class KalavahtiCard extends HTMLElement {
   _toggle() {
     this._open = !this._open;
     this._render();
-    this.shadowRoot.querySelector(".bite")?.focus();
+    refocus(this.shadowRoot, ".bite");
   }
 
   set hass(hass) {
@@ -563,6 +576,219 @@ class KalavahtiCompareCard extends HTMLElement {
         <div class="footer">Järjestys päivän parhaan kahden tunnin syönti-indeksin mukaan. Data: Open-Meteo, SYKE (CC BY 4.0)</div>
       </ha-card>`;
   }
+}
+
+// Pictures of the gear, 154 × 84, drawn with the recommended colours.
+const GEAR_PICTURES = {
+  jig: (a, b, c) => `<path d="M34 42 C48 24 84 26 104 40 C116 34 128 24 140 30 C134 40 134 48 140 58 C126 60 114 50 104 46 C84 58 48 60 34 42Z" fill="${a}"/><path d="M36 40 C50 26 84 28 104 40 C84 38 56 36 36 40Z" fill="${b}"/><circle cx="30" cy="42" r="11" fill="${c}"/><circle cx="27" cy="39" r="3" fill="#fff"/><path d="M34 34 C54 12 78 14 80 26" fill="none" stroke="#5f6b73" stroke-width="2.5"/>`,
+  spoon: (a, b, c) => `<ellipse cx="74" cy="42" rx="48" ry="17" fill="${a}"/><path d="M28 37 C44 22 104 22 120 37 C96 32 52 32 28 37Z" fill="${b}"/><ellipse cx="70" cy="46" rx="18" ry="4" fill="${c}"/><circle cx="22" cy="42" r="4" fill="none" stroke="#5f6b73" stroke-width="2.5"/><path d="M122 42 h8 c10 0 10 16 0 16 M130 42 c10 0 10 -16 0 -16" fill="none" stroke="#5f6b73" stroke-width="2.5"/>`,
+  spinner: (a, b, c) => `<path d="M18 48 H112" stroke="#5f6b73" stroke-width="2.5"/><ellipse cx="50" cy="32" rx="25" ry="11" transform="rotate(-16 50 32)" fill="${a}"/><rect x="56" y="42" width="34" height="12" rx="6" fill="${b}"/><circle cx="100" cy="48" r="6" fill="${c}"/><path d="M110 48 h8 c10 0 10 14 0 14 M118 48 c10 0 10 -14 0 -14" fill="none" stroke="#5f6b73" stroke-width="2.5"/>`,
+  crankbait: (a, b, c) => `<path d="M24 42 C40 22 92 24 126 42 C92 58 40 62 24 42Z" fill="${a}"/><path d="M24 42 C40 22 92 24 126 42 C92 34 50 34 24 42Z" fill="${b}"/><path d="M50 52 C64 56 82 55 96 51 C80 60 62 60 50 52Z" fill="${c}"/><path d="M26 46 L12 60 L20 62 L34 52Z" fill="#cfd8dc" stroke="#78909c"/><circle cx="38" cy="39" r="4" fill="#fff"/><circle cx="38" cy="39" r="2" fill="#111"/><path d="M66 57 v8 c0 9 13 9 13 0 M66 65 c0 9 -13 9 -13 0 M126 42 h5 c9 0 9 13 0 13" fill="none" stroke="#5f6b73" stroke-width="2.3"/>`,
+  fly: (a, b, c) => `<path d="M34 42 C70 20 112 26 142 36 C116 40 82 44 34 42Z" fill="${a}"/><path d="M34 43 C70 46 108 58 138 54 C108 40 74 38 34 43Z" fill="${b}"/><path d="M38 44 H72 C84 44 84 62 70 60" fill="none" stroke="#5f6b73" stroke-width="2.5"/><ellipse cx="34" cy="42" rx="9" ry="7" fill="${c}"/><circle cx="32" cy="40" r="2.5" fill="#fff"/>`,
+  net: (a, b, c) => `<g fill="none" stroke="${a}" stroke-width="2"><path d="M14 14 L62 74 M38 14 L86 74 M62 14 L110 74 M86 14 L134 74 M110 14 L138 49 M14 44 L38 74"/><path d="M38 14 L14 44 M62 14 L14 74 M86 14 L38 74 M110 14 L62 74 M134 14 L86 74 M138 40 L110 74"/></g><path d="M10 14 H142" stroke="${b}" stroke-width="4"/><path d="M10 74 H142" stroke="${c}" stroke-width="5"/>`,
+  ice_jig: (a, b, c) => `<path d="M30 42 C46 28 84 30 108 42 C84 56 46 56 30 42Z" fill="${a}"/><path d="M30 42 C46 28 84 30 108 42 C84 38 52 37 30 42Z" fill="${b}"/><path d="M106 42 L128 32 L124 42 L128 52Z" fill="${c}"/><path d="M72 32 V8 M30 42 c-14 0 -14 -14 -4 -15 M66 54 v7 c0 8 11 8 11 0 M66 61 c0 8 -11 8 -11 0" fill="none" stroke="#5f6b73" stroke-width="2.3"/><circle cx="42" cy="40" r="2.5" fill="#fff"/>`,
+};
+const WATER_CLASSES = {
+  clear: ["Kirkas vesi", "#1f6472"],
+  brown: ["Ruskehtava vesi", "#7a5326"],
+  dark: ["Tumma humusvesi", "#4a2e15"],
+  turbid: ["Samea vesi", "#6a6438"],
+};
+const METHODS = {
+  casting: "Heitto", fly: "Perho", trolling: "Vetouistelu", net: "Verkko", ice_fishing: "Pilkki", ice_net: "Jääverkko",
+};
+const LURE_FISH = { ...SPECIES_NAMES, siika: "Siika", made: "Made", kirjolohi: "Kirjolohi" };
+
+// "Vieherasia": which lure, fly or net suits this water and weather.
+class KalavahtiLureCard extends HTMLElement {
+  setConfig(config) {
+    if (!config?.entity) throw new Error("Anna entity: jokin paikan Kalavahti-sensori");
+    if (config.method && !(config.method in METHODS)) throw new Error(`method: ${Object.keys(METHODS).join(", ")}`);
+    if (config.species && !(config.species in LURE_FISH)) throw new Error(`species: ${Object.keys(LURE_FISH).join(", ")}`);
+    this._config = { show_why: true, ...config };
+    this._pick = { method: config.method, fish: config.species, why: this._config.show_why };
+    this._watched = [];
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: "open" });
+      this.shadowRoot.addEventListener("click", (ev) => {
+        const key = ev.target.closest?.("[data-set]")?.dataset.set;
+        if (!key) return;
+        const [name, value] = key.split(":");
+        if (name === "mode") this._pick.method = undefined;
+        this._pick[name] = name === "why" ? !this._pick.why : value;
+        this._render();
+        refocus(this.shadowRoot, `[data-set="${key}"]`);
+      });
+    }
+    this._render();
+  }
+
+  set hass(hass) {
+    const old = this._hass;
+    this._hass = hass;
+    if (this._drawn && unchanged(old, hass, this._watched)) return;
+    this._render();
+  }
+
+  getCardSize() {
+    return 9;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  static getConfigForm() {
+    const select = (options) => ({ select: { mode: "dropdown", options: Object.entries(options).map(([value, label]) => ({ value, label })) } });
+    const labels = {
+      entity: FORM_LABELS.entity, title: FORM_LABELS.title, method: "Pyyntitapa aluksi (valinnainen)",
+      species: "Laji aluksi (valinnainen)", show_why: "Näytä perustelut heti",
+    };
+    return {
+      schema: [
+        { name: "entity", required: true, selector: { entity: { filter: { integration: "kalavahti", domain: "sensor" } } } },
+        { name: "title", selector: { text: {} } },
+        { name: "method", selector: select(METHODS) },
+        { name: "species", selector: select(LURE_FISH) },
+        { name: "show_why", default: true, selector: { boolean: {} } },
+      ],
+      computeLabel: (field) => labels[field.name],
+    };
+  }
+
+  static getStubConfig(hass) {
+    return KalavahtiCard.getStubConfig(hass);
+  }
+
+  _water(a, f) {
+    const [label, color] = WATER_CLASSES[a.water_class] || ["Veden väriä ei tiedetä", "#5f6b73"];
+    const facts = [
+      a.water_class_chosen ? "Valittu asetuksissa" : "",
+      a.colour_mg_pt != null ? `Väriluku ${f.num(a.colour_mg_pt)} mg Pt/l` : "",
+      !a.water_class_chosen && a.colour_mg_pt == null && a.lake_type ? a.lake_type.replace(/ \(.*$/, "") : "",
+    ].filter(Boolean).map(escapeHtml).join("<br>");
+    const lake = a.lake ? `${escapeHtml(a.lake)}: ` : "";
+    return `<div class="water" style="background:${color}">
+      <div><b>${lake}${label}</b>${facts ? `<br><small>${facts}</small>` : ""}</div>
+      ${a.secchi_m != null ? `<div class="secchi"><b>${escapeHtml(f.num(a.secchi_m))} m</b><small>näkösyvyys</small></div>` : ""}</div>`;
+  }
+
+  _alerts(out, ice) {
+    const alerts = [];
+    if (out.restriction?.state === "on") alerts.push("Paikka on kalastusrajoitusalueella. Tarkista, mikä pyynti on kielletty.");
+    else if (out.restriction && (missing(out.restriction) || out.restriction.attributes.check_failed)) {
+      alerts.push("Rajoitusalueita ei voitu tarkistaa. Tarkista paikka ennen kalastusta.");
+    }
+    if (ice) alerts.push(`${out.ice?.attributes.weak_ice ? "Lähimmällä asemalla on heikkoa jäätä. " : ""}Mittaa jää aina itse.`);
+    return alerts.map((text) => `<div class="alert">⚠️ ${escapeHtml(text)}</div>`).join("");
+  }
+
+  _body(out, f) {
+    const e = escapeHtml;
+    const st = out.lure;
+    if (!st) return `<div class="note">Viehesuositusta ei löydy. Valitse kortin asetuksista jokin paikan Kalavahti-sensori.</div>`;
+    const a = st.attributes;
+    const all = a.methods || [];
+    const modes = [...new Set(all.map((m) => m.mode))];
+    const wanted = this._pick.mode || all.find((m) => m.key === this._pick.method)?.mode || a.mode;
+    const mode = modes.includes(wanted) ? wanted : modes[0];
+    const methods = all.filter((m) => m.mode === mode);
+    const method = methods.find((m) => m.key === this._pick.method) || methods[0];
+    if (!method) return `${this._water(a, f)}<div class="note">Tähän paikkaan ei ole suosituksia juuri nyt.</div>`;
+    // Until the user chooses, start from the species with the best index now.
+    const bite = (p) => (missing(out.species[p.slug]) ? -1 : Number(out.species[p.slug].state));
+    const pick = method.picks.find((p) => p.slug === this._pick.fish)
+      || method.picks.reduce((best, p) => (bite(p) > bite(best) ? p : best));
+    const button = (cls, key, label, on) =>
+      `<button class="${cls}" data-set="${e(key)}" aria-pressed="${on}">${e(label)}</button>`;
+    const modeRow = modes.length > 1 ? `<div class="seg" role="group" aria-label="Vuodenaika">${
+      button("", "mode:open_water", "Avovesi", mode === "open_water")}${button("", "mode:ice", "Jäällä", mode === "ice")}</div>` : "";
+    const [low, high] = pick.depth_m;
+    const why = this._pick.why ? `<div class="why">${(a.reasons || []).map((r) => `<div><b>${e(r.title)}:</b> ${e(r.text)}</div>`).join("")}
+      <small>Nyrkkisääntöjä, ei mitattua saalistietoa. Kalavahti ei tiedä, mitä lajeja vedessä elää.</small></div>` : "";
+    return `${this._water(a, f)}${modeRow}
+      <div class="seg" role="group" aria-label="Pyyntitapa">${methods.map((m) => button("", `method:${m.key}`, m.name, m === method)).join("")}</div>
+      <div class="chips" role="group" aria-label="Laji">${method.picks.map((p) => button("chip", `fish:${p.slug}`, p.fish, p === pick)).join("")}</div>
+      ${this._alerts(out, mode === "ice")}
+      <div class="pick">
+        <svg viewBox="0 0 154 84" aria-hidden="true">${(GEAR_PICTURES[pick.shape] || GEAR_PICTURES.jig)(...pick.swatches.map(e))}</svg>
+        <div class="name">${e(pick.name)}</div>
+        <div>${e(pick.how)}</div>
+        <div class="colour">${pick.swatches.map((c) => `<i style="background:${e(c)}"></i>`).join("")}<span>${e(pick.colour)}</span></div>
+        <div>Syvyys <b>${e(f.num(low))}–${e(f.num(high))} m</b></div>
+        <div>${e(pick.tip)}.</div>
+      </div>
+      <h3>Jos ei käy, vaihda näihin</h3>
+      <ol>${pick.alternatives.map((t) => `<li>${e(t)}</li>`).join("")}</ol>
+      <button class="link" data-set="why:" aria-expanded="${Boolean(this._pick.why)}">${this._pick.why ? "Piilota perustelut" : "Miksi juuri tämä?"}</button>
+      ${why}
+      ${method.note ? `<div class="alert">⚠️ ${e(method.note)}</div>` : ""}
+      ${pick.min_size_cm ? `<div class="note">📏 ${e(pick.fish)}: valtakunnallinen alamitta ${e(f.num(pick.min_size_cm))} cm.</div>` : ""}`;
+  }
+
+  _render() {
+    if (!this.shadowRoot || !this._config || !this._hass) return;
+    this._drawn = true;
+    const hass = this._hass;
+    const deviceId = hass.entities?.[this._config.entity]?.device_id;
+    const { out, ids } = sensorsOf(hass, deviceId);
+    this._watched = [this._config.entity, ...ids];
+    const device = hass.devices?.[deviceId];
+    const title = this._config.title || `Vieherasia, ${device?.name_by_user || device?.name || "Kalavahti"}`;
+    this.shadowRoot.innerHTML = `
+      <style>
+        ha-card { padding: 16px; display: grid; gap: 12px; }
+        h2 { margin: 0; font-size: 1.25em; font-weight: 500; }
+        h3 { margin: 0 0 -8px; font-size: 1em; font-weight: 500; }
+        ol { margin: 0; padding-left: 1.4em; }
+        li { padding: 3px 0; }
+        button { font: inherit; cursor: pointer; min-height: 44px; border: 0; background: none; color: var(--primary-text-color); }
+        button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+        .water { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 14px;
+                 border-radius: 10px; color: #fff; }
+        .secchi { display: grid; text-align: right; flex: none; }
+        .secchi b { font-size: 1.4em; line-height: 1.1; }
+        .seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 10px; background: var(--secondary-background-color); }
+        .seg button { flex: 1 1 auto; padding: 0 8px; border-radius: 7px; font-weight: 500; }
+        .seg button[aria-pressed="true"] { background: var(--card-background-color, #fff); box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+        .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+        .chip { flex: 1 1 auto; padding: 0 12px; border: 1px solid var(--divider-color); border-radius: 22px; font-weight: 500; }
+        .chip[aria-pressed="true"] { background: var(--primary-color); border-color: var(--primary-color); color: var(--text-primary-color, #fff); }
+        .pick { display: grid; gap: 8px; padding: 14px; border-radius: 10px; background: var(--secondary-background-color); }
+        /* Always light: the black colours must show in the dark theme too. */
+        .pick svg { width: 100%; height: 116px; border-radius: 8px; background: #d5e3ea; }
+        .name { font-size: 1.35em; font-weight: 700; line-height: 1.2; margin-bottom: -6px; }
+        .colour { display: flex; align-items: center; gap: 4px; }
+        .colour span { margin-left: 4px; }
+        .colour i { width: 20px; height: 20px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(128, 128, 128, .6); }
+        .link { justify-self: start; padding: 0; color: var(--primary-color); font-weight: 500; }
+        .why { display: grid; gap: 8px; padding: 12px; border-radius: 8px; background: var(--secondary-background-color); font-size: .93em; }
+        .why small, .note, .footer { color: var(--secondary-text-color); }
+        .note { font-size: .9em; }
+        .alert { padding: 8px 10px; border-radius: 8px; background: rgba(249, 168, 37, .16); font-size: .93em; }
+        .footer { font-size: .8em; }
+        a { color: var(--primary-color); }
+      </style>
+      <ha-card>
+        <h2>🎣 ${escapeHtml(title)}</h2>
+        ${this._body(out, formatter(hass))}
+        <div class="footer">Tarkista paikalliset rajoitukset:
+          <a href="https://kalastusrajoitus.fi/" target="_blank" rel="noopener">kalastusrajoitus.fi</a>
+          · Vedenlaatu: SYKE (CC BY 4.0)</div>
+      </ha-card>`;
+  }
+}
+
+if (!(window.customCards || []).some((card) => card.type === "kalavahti-lure-card")) {
+  defineCard("kalavahti-lure-card", KalavahtiLureCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "kalavahti-lure-card",
+    name: "Kalavahti: Vieherasia",
+    description: "Viehe, perho tai verkko veden värin, lämpötilan ja lajin mukaan.",
+    preview: true,
+    documentationURL: "https://github.com/PilcQ/ha-kalavahti",
+  });
 }
 
 if (!(window.customCards || []).some((card) => card.type === "kalavahti-compare-card")) {

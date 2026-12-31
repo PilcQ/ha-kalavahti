@@ -36,14 +36,17 @@ from .const import (
     ATTRIBUTION,
     CONF_LAKE_NAME,
     CONF_VUOKSI,
+    CONF_WATER_COLOUR,
     CONF_WATER_TYPE,
     DOMAIN,
     NAME,
     RESTRICTIONS_URL,
+    WATER_COLOUR_AUTO,
     WATER_LAKE,
 )
-from .coordinator import BiteCoordinator, BiteData
+from .coordinator import BiteCoordinator, BiteData, WaterCoordinator
 from .data import SIGNAL_RULES_UPDATED, KalavahtiData, get_data
+from .lures import ICE, OPEN_WATER, Conditions, methods, reasons, summary
 from .rules import RULES_VERIFIED, Evaluation, Place, evaluate
 
 # The coordinators fetch the data for all entities.
@@ -146,6 +149,7 @@ async def async_setup_entry(
     entities.extend(
         KalavahtiBiteSensor(entry.runtime_data.bite, entry, d) for d in BITE_SENSORS
     )
+    entities.append(KalavahtiLureSensor(entry))
     async_add_entities(entities)
 
 
@@ -403,3 +407,81 @@ class KalavahtiBiteSensor(CoordinatorEntity[BiteCoordinator], SensorEntity):
     def extra_state_attributes(self) -> dict[str, Any]:
         """Details for the card and automations."""
         return self.entity_description.attrs_fn(self.coordinator.data)
+
+
+# --- Lure recommendation ------------------------------------------------------
+
+
+class KalavahtiLureSensor(CoordinatorEntity[WaterCoordinator], SensorEntity):
+    """What to fish with now, from the lake's water and the conditions.
+
+    Works without the weather and without water samples: the reasons then say
+    what was assumed.
+    """
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "lure"
+    _attr_icon = "mdi:hook"
+    _unrecorded_attributes = frozenset({"methods", "reasons"})
+    _attr_attribution = "Water quality: SYKE VESLA (CC BY 4.0)."
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        """Initialise for one location."""
+        super().__init__(entry.runtime_data.water)
+        self._bite: BiteCoordinator = entry.runtime_data.bite
+        self._place = place_from_entry(entry)
+        self._colour: str = entry.options.get(CONF_WATER_COLOUR, WATER_COLOUR_AUTO)
+        self._attr_unique_id = f"{entry.entry_id}_lure"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
+        self._recalculate()
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the weather too; it also covers the change of day."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self._bite.async_add_listener(self._handle_coordinator_update)
+        )
+
+    @property
+    def available(self) -> bool:
+        """The rules always give an answer."""
+        return True
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._recalculate()
+        super()._handle_coordinator_update()
+
+    def _recalculate(self) -> None:
+        bite = self._bite.data if self._bite.last_update_success else None
+        quality = self.coordinator.data
+        chosen = self._colour != WATER_COLOUR_AUTO
+        today = dt_util.now().date()
+        on_ice = bite is not None and bite.on_ice
+        c = Conditions(
+            day=today,
+            water_type=self._place.water_type,
+            water_class=self._colour if chosen else quality.water_class,
+            quality=quality,
+            chosen=chosen,
+            water_temp=bite.water_temp if bite else None,
+            dim=bite is not None and bite.light in ("twilight", "night"),
+            wind=bite.wind_speed if bite else None,
+            on_ice=on_ice,
+            vuoksi=self._place.vuoksi,
+        )
+        listed = methods(c, evaluate(self._place, today))
+        bites = {name: b.now.value for name, b in bite.species.items()} if bite else {}
+        self._attr_native_value = summary(listed, on_ice, bites)
+        self._attr_extra_state_attributes = {
+            "mode": ICE if on_ice else OPEN_WATER,
+            "water_class": c.water_class,
+            "water_class_chosen": chosen,
+            "lake": quality.lake,
+            "lake_type": quality.lake_type,
+            "colour_mg_pt": quality.colour,
+            "secchi_m": quality.secchi,
+            "max_depth_m": quality.max_depth,
+            "methods": listed,
+            "reasons": reasons(c),
+        }
