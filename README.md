@@ -37,6 +37,7 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 🌙 Syönti-indeksi: ilmanpaineen trendi, tuuli, veden lämpötila ja solunar | ✅ |
 | 🐠 Oma syönti-indeksi kuhalle, hauelle ja ahvenelle | ✅ |
 | 🎨 "Vieherasia": viehe-, perho- ja verkkosuositus järven humuksen ja näkösyvyyden mukaan | ✅ |
+| 🌊 "Vesipatsas": samat suositukset syvyyskuvana, piirrettynä järven veteen | ✅ |
 | 🏆 "Minne tänään?" -kortti, joka vertaa kalapaikkojasi | ✅ |
 | 🧊 Talvikalastus: lähin mitattu jäänpaksuus ja pilkkimiseen sopiva indeksi | ✅ |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ |
@@ -236,6 +237,27 @@ entity: sensor.mokki_viehesuositus
 # title: Vieherasia
 ```
 
+### Vesipatsas
+
+Neljäs kortti näyttää samat suositukset syvyyskuvana. Valitse laji, niin näet yhdellä silmäyksellä, millä syvyydellä heittoviehe, perho, vetouistin ja verkko pyytävät. Kuva on mittakaavassa, katkoviiva näyttää näkösyvyyden ja matalassa järvessä näkyy myös pohja. Napauta välinettä, niin näet uittotavan ja vaihtoehdot.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/PilcQ/ha-kalavahti/main/docs/images/kalavahti-depth-card.png" alt="Vesipatsas-kortti: kuhan jigi, vaappu ja verkko syvyyden mukaan tummassa humusvedessä" width="460">
+  <br><em>Vesipatsas: järven tiedot ovat SYKEn mittauksia, kesäilta on esimerkki</em>
+</p>
+
+Kortti löytyy korttivalikosta nimellä **Kalavahti: Vesipatsas**. YAML-muodossa:
+
+```yaml
+type: custom:kalavahti-depth-card
+entity: sensor.mokki_viehesuositus
+# species: kuha        # aluksi: kuha, hauki, ahven, siika, made tai kirjolohi
+# show_why: true       # perustelut näkyvissä aluksi
+# title: Vesipatsas
+```
+
+**Kumpi kortti?** Valitse Vieherasia, kun tiedät pyyntitavan ja haluat tarkat ohjeet yhdelle välineelle. Valitse Vesipatsas, kun haluat verrata välineitä ja syvyyksiä. Voit käyttää myös molempia.
+
 ## Vianetsintä
 
 | Ongelma | Mitä tehdä |
@@ -259,7 +281,7 @@ Virheilmoitukseen voi liittää diagnostiikan: integraatiomerkinnän valikko (�
 
 ## In English
 
-Kalavahti shows, for each of your fishing spots in Finland, which species are protected today, the minimum sizes, a bite index (pressure trend, solunar, wind, light and water temperature) and whether a fishing restriction area applies. It also recommends lures, flies and nets based on the lake's humus content and clarity. Add it under **Settings → Devices & services → Add integration → Kalavahti**. The dashboard card is bundled with the integration.
+Kalavahti shows, for each of your fishing spots in Finland, which species are protected today, the minimum sizes, a bite index (pressure trend, solunar, wind, light and water temperature) and whether a fishing restriction area applies. It also recommends lures, flies and nets based on the lake's humus content and clarity, on a detailed card or as a depth picture. Add it under **Settings → Devices & services → Add integration → Kalavahti**. The dashboard card is bundled with the integration.
 
 ## Tietolähteet
 
