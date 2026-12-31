@@ -16,6 +16,7 @@ from homeassistant.components.sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_LATITUDE,
+    CONF_LONGITUDE,
     CONF_NAME,
     PERCENTAGE,
     EntityCategory,
@@ -44,7 +45,13 @@ from .const import (
     WATER_COLOUR_AUTO,
     WATER_LAKE,
 )
-from .coordinator import BiteCoordinator, BiteData, WaterCoordinator
+from .coordinator import (
+    BiteCoordinator,
+    BiteData,
+    WaterCoordinator,
+    sun_times,
+    sun_up_at_noon,
+)
 from .data import SIGNAL_RULES_UPDATED, KalavahtiData, get_data
 from .lures import ICE, OPEN_WATER, Conditions, methods, reasons, summary
 from .rules import RULES_VERIFIED, Evaluation, Place, evaluate
@@ -430,6 +437,7 @@ class KalavahtiLureSensor(CoordinatorEntity[WaterCoordinator], SensorEntity):
         super().__init__(entry.runtime_data.water)
         self._bite: BiteCoordinator = entry.runtime_data.bite
         self._place = place_from_entry(entry)
+        self._spot = (entry.data[CONF_LATITUDE], entry.data[CONF_LONGITUDE])
         self._colour: str = entry.options.get(CONF_WATER_COLOUR, WATER_COLOUR_AUTO)
         self._attr_unique_id = f"{entry.entry_id}_lure"
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)})
@@ -471,6 +479,7 @@ class KalavahtiLureSensor(CoordinatorEntity[WaterCoordinator], SensorEntity):
             vuoksi=self._place.vuoksi,
         )
         listed = methods(c, evaluate(self._place, today))
+        rise, down = sun_times(*self._spot, today, dt_util.get_default_time_zone())
         bites = {name: b.now.value for name, b in bite.species.items()} if bite else {}
         self._attr_native_value = summary(listed, on_ice, bites)
         self._attr_extra_state_attributes = {
@@ -482,6 +491,12 @@ class KalavahtiLureSensor(CoordinatorEntity[WaterCoordinator], SensorEntity):
             "colour_mg_pt": quality.colour,
             "secchi_m": quality.secchi,
             "max_depth_m": quality.max_depth,
+            "sunrise": _iso(rise),
+            "sunset": _iso(down),
+            # Whole day, when there is no sunrise or sunset.
+            "sun_up_all_day": (
+                None if rise and down else sun_up_at_noon(*self._spot, today)
+            ),
             "methods": listed,
             "reasons": reasons(c),
         }
