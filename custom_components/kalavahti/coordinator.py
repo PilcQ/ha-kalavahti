@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 import logging
 from typing import Any
 
 from astral import Observer
-from astral.sun import sun
+from astral.sun import elevation, noon, sunrise, sunset
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_LATITUDE, CONF_LONGITUDE
 from homeassistant.core import HomeAssistant
@@ -86,14 +86,25 @@ class BiteData:
         return self.ice is not None and bool(self.ice.thickness)
 
 
-def _sun_times(
-    lat: float, lon: float, day: date
+def sun_times(
+    lat: float, lon: float, day: date, zone: tzinfo = UTC
 ) -> tuple[datetime | None, datetime | None]:
+    """Sunrise and sunset; None in the polar night or midnight sun.
+
+    Not astral's sun(): it also needs the civil twilight to end, which does
+    not happen in most of Finland around midsummer.
+    """
+    place = Observer(lat, lon)
     try:
-        s = sun(Observer(lat, lon), date=day, tzinfo=UTC)
+        return sunrise(place, day, tzinfo=zone), sunset(place, day, tzinfo=zone)
     except ValueError:
-        return None, None  # polar night or midnight sun
-    return s["sunrise"], s["sunset"]
+        return None, None
+
+
+def sun_up_at_noon(lat: float, lon: float, day: date) -> bool:
+    """Tell the midnight sun from the polar night."""
+    place = Observer(lat, lon)
+    return elevation(place, noon(place, day, tzinfo=UTC)) > 0
 
 
 def build_bite_data(
@@ -126,8 +137,8 @@ def build_bite_data(
                 change = pressure - weather.pressure[i - 3]
         day = when.date()
         if day not in sun_cache:
-            sun_cache[day] = _sun_times(latitude, longitude, day)
-        sunrise, sunset = sun_cache[day]
+            sun_cache[day] = sun_times(latitude, longitude, day)
+        rise, down = sun_cache[day]
         return Conditions(
             when=when,
             pressure=pressure,
@@ -136,8 +147,8 @@ def build_bite_data(
             water_temp=water_temp,
             air_temp=air,
             ice=on_ice,
-            sunrise=sunrise,
-            sunset=sunset,
+            sunrise=rise,
+            sunset=down,
             periods=periods,
         )
 

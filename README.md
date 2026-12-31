@@ -38,6 +38,7 @@ Kalavahti kertoo dashboardilla jokaiselle omalle kalapaikallesi:
 | 🐠 Oma syönti-indeksi kuhalle, hauelle ja ahvenelle | ✅ |
 | 🎨 "Vieherasia": viehe-, perho- ja verkkosuositus järven humuksen ja näkösyvyyden mukaan | ✅ |
 | 🌊 "Vesipatsas": samat suositukset syvyyskuvana, piirrettynä järven veteen | ✅ |
+| 🌅 Auringonnousu ja -lasku kalapaikalla, myös kaamos ja yötön yö | ✅ |
 | 🏆 "Minne tänään?" -kortti, joka vertaa kalapaikkojasi | ✅ |
 | 🧊 Talvikalastus: lähin mitattu jäänpaksuus ja pilkkimiseen sopiva indeksi | ✅ |
 | 🚫 Kalastusrajoitusalueet paikan kohdalla (kalastusrajoitus.fi) | ✅ |
@@ -94,7 +95,7 @@ Jokaiselle paikalle tulee oma laite ja nämä sensorit:
 | **Paras aika tänään** | aikaleima | Tämän päivän paras kahden tunnin jakso |
 | **Veden lämpötila** | °C | Lähin SYKEn mittausasema 40 km:n säteellä, ei saatavilla jääpeitteen aikana |
 | **Jäänpaksuus lähimmällä asemalla** | cm | `weak_ice` (jää on liian heikkoa mitattavaksi, tila on silloin tuntematon), `clear_ice_cm` (teräsjää), `station`, `distance_km`, `measured`. Vain järvipaikoille, enintään 60 km:n päästä ja enintään 14 päivää vanha |
-| **Viehesuositus** | esim. "Kuha: Jigi 10–12 cm" | `water_class` (`clear`, `brown`, `dark`, `turbid` tai tyhjä), `colour_mg_pt` (väriluku), `secchi_m` (näkösyvyys), `lake_type`, `max_depth_m`, `mode`, `methods` (pyyntitavat ja niiden suositukset), `reasons` (perustelut) |
+| **Viehesuositus** | esim. "Kuha: Jigi 10–12 cm" | `water_class` (`clear`, `brown`, `dark`, `turbid` tai tyhjä), `colour_mg_pt` (väriluku), `secchi_m` (näkösyvyys), `lake_type`, `max_depth_m`, `sunrise` ja `sunset` (auringonnousu ja -lasku kalapaikalla tänään), `sun_up_all_day` (yötön yö tai kaamos), `mode`, `methods` (pyyntitavat ja niiden suositukset), `reasons` (perustelut) |
 | **Painemuutos (3 h)** | hPa | diagnostiikka |
 | **Kalastusrajoitusalue** (binary) | päällä, jos paikka on rajoitusalueella, jonka kielto on voimassa tänään | `restrictions` (nimi, kiellot ja niiden kaudet, lisätieto, voimassa asti), `nearby` ja `nearby_count` (alueet 2 km:n säteellä), `last_checked` ja `check_failed` (rajapinta ei vastannut, tieto on aiemmasta hausta) |
 

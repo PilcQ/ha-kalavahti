@@ -175,12 +175,17 @@ async def test_lure_sensor(
     hass_storage,
 ) -> None:
     """The lake's size limits the search, its depth the recommendation."""
+    await hass.config.async_set_time_zone("Europe/Helsinki")
     entry = await _setup(hass, LAKES[3])
     st = _state(hass, entry)
     assert ": " in st.state
     assert st.attributes["water_class"] == "dark"
     assert st.attributes["secchi_m"] == 1.2
     assert st.attributes["max_depth_m"] == 65
+    # At the lake, in Home Assistant's time zone.
+    assert st.attributes["sunrise"].startswith("2026-12-16T")
+    assert st.attributes["sunrise"] < st.attributes["sunset"]
+    assert st.attributes["sun_up_all_day"] is None
     assert mock_vesla.call_args.args[0] == "Näsijärvi"
     assert 25 < mock_vesla.call_args.args[3] < 35
     # Fits in the state machine's attribute limit even if it were recorded.

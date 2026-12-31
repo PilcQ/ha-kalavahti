@@ -24,7 +24,7 @@
  *   show_why: true        # optional: reasons open at first
  *   title: Vieherasia     # optional
  */
-const CARD_VERSION = "1.6.0";
+const CARD_VERSION = "1.7.0";
 
 // Dates, times and numbers follow the user's Home Assistant settings
 // (Profile > language, number, time and date format, time zone).
@@ -107,6 +107,18 @@ const scoreColor = (v) => v >= 70 ? "var(--success-color, #2e7d32)" : v >= 50 ? 
 // Drawing again loses the keyboard focus. ha-card shows its content only after
 // its own drawing, so the new button cannot take the focus before that.
 const refocus = (root, selector) => requestAnimationFrame(() => root.querySelector(selector)?.focus());
+
+// Sunrise and sunset at the fishing place, from the lure sensor.
+const sunLine = (st, f) => {
+  const a = st?.attributes || {};
+  let text = "";
+  if (a.sunrise && a.sunset) {
+    text = `<span>🌅 Aurinko nousee <b>${escapeHtml(f.time(a.sunrise))}</b></span><span>🌇 laskee <b>${escapeHtml(f.time(a.sunset))}</b></span>`;
+  } else if (a.sun_up_all_day != null) {
+    text = a.sun_up_all_day ? "<span>☀️ Yötön yö, aurinko ei laske tänään</span>" : "<span>🌌 Kaamos, aurinko ei nouse tänään</span>";
+  }
+  return text && `<div class="sun" style="display:flex;flex-wrap:wrap;gap:2px 16px">${text}</div>`;
+};
 
 const missing = (st) => !st || st.state === "unavailable" || st.state === "unknown";
 
@@ -389,7 +401,7 @@ class KalavahtiCard extends HTMLElement {
       const ice = this._config.show_ice && out.ice ? this._ice(out.ice, f) : "";
       const restr = this._config.show_restrictions && out.restriction ? this._restrictions(out.restriction, f) : "";
       const fish = this._config.show_bite && this._config.show_species ? this._species(out.species, f) : "";
-      body = `${bite}${fish}${ice}${restr}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
+      body = `${bite}${sunLine(out.lure, f)}${fish}${ice}${restr}<h3>Rauhoitettu tänään</h3><ul>${prot}</ul>${sizes}${next}${notes}`;
     }
 
     this.shadowRoot.innerHTML = `
@@ -439,6 +451,7 @@ class KalavahtiCard extends HTMLElement {
                border-left: 4px solid var(--info-color, #039be5); }
         .ice.weak { border-left-color: var(--error-color, #c62828); }
         .alert.unsure { background: rgba(249, 168, 37, 0.14); border-left-color: var(--warning-color, #f9a825); }
+        .sun { margin-top: 8px; }
         .okline { margin-top: 10px; color: var(--success-color, #2e7d32); }
         a { color: var(--primary-color); }
       </style>
@@ -704,7 +717,7 @@ class KalavahtiLureCard extends HTMLElement {
     const pick = method.picks.find((p) => p.slug === this._pick.fish)
       || method.picks.reduce((best, p) => (bite(p) > bite(best) ? p : best));
     const [low, high] = pick.depth_m;
-    return `${this._water(a, f)}${this._modes(modes, mode)}
+    return `${this._water(a, f)}${sunLine(st, f)}${this._modes(modes, mode)}
       <div class="seg" role="group" aria-label="Pyyntitapa">${methods.map((m) => this._button("", `method:${m.key}`, m.name, m === method)).join("")}</div>
       <div class="chips" role="group" aria-label="Laji">${method.picks.map((p) => this._button("chip", `fish:${p.slug}`, p.fish, p === pick)).join("")}</div>
       ${this._alerts(out, mode === "ice")}
@@ -865,7 +878,7 @@ class KalavahtiDepthCard extends KalavahtiLureCard {
         ${open ? `<span class="more"><span>${e(g.how)}.</span><span>${e(g.tip)}.</span><span><b>Jos ei käy:</b> ${g.alternatives.map(e).join(". ")}.</span></span>` : ""}</button>`;
     });
     const water = WATER_COLUMNS[a.water_class] || "#50707f, #35505d 40%, #14242c";
-    return `${this._water(a, f)}${this._modes(modes, mode)}
+    return `${this._water(a, f)}${sunLine(out.lure, f)}${this._modes(modes, mode)}
       <div class="chips" role="group" aria-label="Laji">${fish.map((p) => this._button("chip", `fish:${p.slug}`, p.fish, p === pick)).join("")}</div>
       ${this._alerts(out, mode === "ice")}
       <div class="column" style="background:linear-gradient(${water})">
