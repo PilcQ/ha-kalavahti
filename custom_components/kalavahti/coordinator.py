@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 import logging
 from typing import Any
@@ -26,11 +26,19 @@ from .api import (
     SykeClient,
     haversine_km,
 )
-from .biteindex import SPECIES, BiteIndex, Conditions, best_window, compute
-from .const import CONF_WATER_TYPE, DOMAIN, WATER_LAKE
+from .biteindex import (
+    SPECIES,
+    BiteIndex,
+    Conditions,
+    best_window,
+    compute,
+    light_part,
+)
+from .const import CONF_LAKE_NAME, CONF_WATER_TYPE, DOMAIN, WATER_LAKE
 from .data import get_data
 from .restrictions import Restriction, RestrictionClient
 from .solunar import Period, moon_phase, phase_name, solunar_periods
+from .water import VeslaClient, WaterQuality
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +78,7 @@ class BiteData:
     ice: IceReading | None = None
     ice_km: float | None = None
     species: dict[str, SpeciesBite] = field(default_factory=dict)
+    light: str | None = None  # twilight, day or night
 
     @property
     def on_ice(self) -> bool:
@@ -179,6 +188,7 @@ def build_bite_data(
         ice=ice[0] if ice else None,
         ice_km=round(ice[1], 1) if ice else None,
         species=species,
+        light=light_part(now, current.sunrise, current.sunset),
     )
 
 
@@ -355,3 +365,96 @@ class RestrictionCoordinator(DataUpdateCoordinator[list[Restriction]]):
             }
         )
         return items
+
+
+# --- Water quality --------------------------------------------------------------
+
+# Lakes are sampled a few times a year at most.
+WATER_QUALITY_REFRESH = timedelta(days=30)
+WATER_QUALITY_CHECK = timedelta(hours=12)
+WATER_QUALITY_VERSION = 1
+# How far a sampling site can be when the lake's size is not known.
+LAKE_KM = 5.0
+PLACE_KM = 3.0
+
+
+def water_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
+    """The saved water quality of one location."""
+    return Store(hass, WATER_QUALITY_VERSION, f"{DOMAIN}.water.{entry_id}")
+
+
+class WaterCoordinator(DataUpdateCoordinator[WaterQuality]):
+    """Humus and clarity of the location's lake, read once a month."""
+
+    config_entry: ConfigEntry
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        """Initialise for one location."""
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN} water quality {entry.title}",
+            update_interval=WATER_QUALITY_CHECK,
+        )
+        self.client = VeslaClient(async_get_clientsession(hass))
+        self.latitude: float = entry.data[CONF_LATITUDE]
+        self.longitude: float = entry.data[CONF_LONGITUDE]
+        self.data = WaterQuality()
+        self.fetched: datetime | None = None
+        self._store = water_store(hass, entry.entry_id)
+
+    @property
+    def is_lake(self) -> bool:
+        """Only lakes are looked up."""
+        return self.config_entry.options.get(CONF_WATER_TYPE, WATER_LAKE) == WATER_LAKE
+
+    def _place(self) -> list[Any]:
+        name = self.config_entry.data.get(CONF_LAKE_NAME)
+        return [self.latitude, self.longitude, name]
+
+    async def async_load_saved(self) -> None:
+        """Start from the saved answer if it is for the same place."""
+        saved = await self._store.async_load()
+        if not self.is_lake or not saved or saved.get("place") != self._place():
+            return
+        try:
+            quality = WaterQuality(**saved["quality"])
+            fetched = dt_util.parse_datetime(saved["fetched"])
+        except (KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("Saved water quality ignored: %s", type(err).__name__)
+            return
+        self.data, self.fetched = quality, fetched
+
+    async def _async_update_data(self) -> WaterQuality:
+        now = dt_util.utcnow()
+        if not self.is_lake or (
+            self.fetched and now - self.fetched < WATER_QUALITY_REFRESH
+        ):
+            return self.data
+        name = self.config_entry.data.get(CONF_LAKE_NAME)
+        max_km, max_depth = (LAKE_KM if name else PLACE_KM), None
+        try:
+            if name:
+                lakes = await get_data(self.hass).async_get_lakes()
+                key = self.config_entry.unique_id
+                lake = next((lake for lake in lakes if lake.key == key), None)
+                if lake:
+                    # Big lakes are long: the samples can be far from the centre.
+                    max_km = 3 * lake.radius_km + 2
+                    max_depth = lake.depth_max
+            quality = await self.client.async_get(
+                name, self.latitude, self.longitude, max_km, now.year
+            )
+        except SuomenkalatError as err:
+            raise UpdateFailed(str(err)) from None
+        quality = replace(quality, max_depth=max_depth)
+        self.fetched = now
+        await self._store.async_save(
+            {
+                "place": self._place(),
+                "fetched": now.isoformat(),
+                "quality": quality.to_storage(),
+            }
+        )
+        return quality

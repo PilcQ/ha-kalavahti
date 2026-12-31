@@ -35,6 +35,12 @@ async def async_get_config_entry_diagnostics(
             if bite and bite.water_station
             else None,
         },
+        "water": {
+            "last_update_success": runtime.water.last_update_success,
+            "class": runtime.water.data.water_class,
+            "colour": runtime.water.data.colour,
+            "secchi": runtime.water.data.secchi,
+        },
         "restrictions": {
             "last_update_success": runtime.restrictions.last_update_success,
             "count": len(runtime.restrictions.data or []),

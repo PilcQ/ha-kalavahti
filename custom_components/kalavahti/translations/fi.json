@@ -56,12 +56,14 @@
         "data": {
           "name": "Nimi",
           "water_type": "Vesityyppi",
-          "vuoksi_watershed": "Kuuluu Vuoksen vesistöön (esim. Saimaa)"
+          "vuoksi_watershed": "Kuuluu Vuoksen vesistöön (esim. Saimaa)",
+          "water_colour": "Veden väri"
         },
         "data_description": {
           "name": "Näkyy laitteen ja kortin nimenä.",
           "water_type": "Osa alamitoista ja rauhoitusajoista on erilaisia järvillä, joissa ja merellä.",
-          "vuoksi_watershed": "Esimerkiksi järvilohella ja Saimaan nieriällä on Vuoksen vesistössä omat sääntönsä."
+          "vuoksi_watershed": "Esimerkiksi järvilohella ja Saimaan nieriällä on Vuoksen vesistössä omat sääntönsä.",
+          "water_colour": "Vaikuttaa vieheen väriin ja syvyyteen. Automaattinen käyttää SYKEn mittauksia, joita on noin 4 400 järvestä."
         }
       },
       "reconfigure": {
@@ -89,11 +91,13 @@
         "title": "Paikan tiedot",
         "data": {
           "water_type": "Vesityyppi",
-          "vuoksi_watershed": "Kuuluu Vuoksen vesistöön (esim. Saimaa)"
+          "vuoksi_watershed": "Kuuluu Vuoksen vesistöön (esim. Saimaa)",
+          "water_colour": "Veden väri"
         },
         "data_description": {
           "water_type": "Osa alamitoista ja rauhoitusajoista on erilaisia järvillä, joissa ja merellä.",
-          "vuoksi_watershed": "Esimerkiksi järvilohella ja Saimaan nieriällä on Vuoksen vesistössä omat sääntönsä."
+          "vuoksi_watershed": "Esimerkiksi järvilohella ja Saimaan nieriällä on Vuoksen vesistössä omat sääntönsä.",
+          "water_colour": "Vaikuttaa vieheen väriin ja syvyyteen. Automaattinen käyttää SYKEn mittauksia, joita on noin 4 400 järvestä."
         }
       }
     }
@@ -104,6 +108,15 @@
         "lake": "Järvi",
         "river": "Joki tai puro",
         "sea": "Meri"
+      }
+    },
+    "water_colour": {
+      "options": {
+        "auto": "Automaattinen (SYKEn mittaukset)",
+        "clear": "Kirkas (näkyvyys yli 2,5 m)",
+        "brown": "Ruskehtava (näkyvyys 1,5–2,5 m)",
+        "dark": "Tumma humusvesi (näkyvyys alle 1,5 m)",
+        "turbid": "Samea (savi tai levä)"
       }
     }
   },
@@ -152,6 +165,9 @@
       },
       "bite_index_ahven": {
         "name": "Syönti-indeksi, ahven"
+      },
+      "lure": {
+        "name": "Viehesuositus"
       }
     },
     "binary_sensor": {

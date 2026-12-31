@@ -21,6 +21,8 @@ CONF_LAKE_NAME: Final = "lake_name"
 CONF_LAKE_MUNICIPALITY: Final = "lake_municipality"
 CONF_WATER_TYPE: Final = "water_type"
 CONF_VUOKSI: Final = "vuoksi_watershed"
+CONF_WATER_COLOUR: Final = "water_colour"
+WATER_COLOUR_AUTO: Final = "auto"
 
 SOURCE_HOME: Final = "home"
 SOURCE_LAKE: Final = "lake"

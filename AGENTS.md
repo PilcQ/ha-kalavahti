@@ -24,7 +24,8 @@ Kalavahti: Home Assistant integration for fishing restrictions, rules and bite i
 
 - Paths below are in `custom_components/kalavahti/` unless they start with a folder name.
 - Data: `api.py`, `data.py`
-- Logic: `restrictions.py`, `rules.py`, `biteindex.py`, `solunar.py`
+- Water quality: `water.py` (SYKE VESLA)
+- Logic: `restrictions.py`, `rules.py`, `biteindex.py`, `solunar.py`, `lures.py`
 - Card: `www/kalavahti-card.js` (served by `frontend.py`)
 - Translations: `translations/` (change every language together); tests: `tests/`
 

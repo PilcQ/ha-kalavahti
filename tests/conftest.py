@@ -200,6 +200,25 @@ def mock_restrictions_api(
         yield mock
 
 
+@pytest.fixture(autouse=True)
+def mock_vesla(request: pytest.FixtureRequest) -> Generator[AsyncMock | None]:
+    """Never hit SYKE's water quality register: a dark humic lake by default."""
+    if request.node.get_closest_marker("real_clients"):
+        yield None
+        return
+    from custom_components.kalavahti.water import WaterQuality
+
+    with patch(
+        "custom_components.kalavahti.water.VeslaClient.async_get",
+        new=AsyncMock(
+            return_value=WaterQuality(
+                "Kyrösjärvi", "Runsashumuksiset järvet (Rh)", 95, 1.2
+            )
+        ),
+    ) as mock:
+        yield mock
+
+
 # Slow parsing that must run in an executor thread, never in Home Assistant's event loop.
 # Add every new parser here as "module used from.function".
 PARSERS = [
@@ -210,6 +229,9 @@ PARSERS = [
     "custom_components.kalavahti.data.lakes_from_storage",
     "custom_components.kalavahti.data.lakes_to_storage",
     "custom_components.kalavahti.restrictions.parse_features",
+    "custom_components.kalavahti.water.colour_of",
+    "custom_components.kalavahti.water.pick_lake",
+    "custom_components.kalavahti.water.secchi_of",
 ]
 
 

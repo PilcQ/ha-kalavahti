@@ -34,6 +34,7 @@ from .const import (
     CONF_LAKE_NAME,
     CONF_SOURCE_TYPE,
     CONF_VUOKSI,
+    CONF_WATER_COLOUR,
     CONF_WATER_TYPE,
     DOMAIN,
     LAKE_SEARCH_LIMIT,
@@ -41,10 +42,12 @@ from .const import (
     SOURCE_HOME,
     SOURCE_LAKE,
     SOURCE_PLACE,
+    WATER_COLOUR_AUTO,
     WATER_LAKE,
     WATER_TYPES,
 )
 from .data import get_data
+from .water import WATER_CLASSES
 
 CONF_LAKE = "lake"
 CONF_QUERY = "query"
@@ -63,13 +66,22 @@ _SPECIAL_LABELS = {
 }
 
 
-def _water_schema(water_type: str, vuoksi: bool) -> dict[Any, Any]:
+def _water_schema(
+    water_type: str, vuoksi: bool, colour: str = WATER_COLOUR_AUTO
+) -> dict[Any, Any]:
     return {
         vol.Required(CONF_WATER_TYPE, default=water_type): SelectSelector(
             SelectSelectorConfig(
                 options=WATER_TYPES,
                 translation_key=CONF_WATER_TYPE,
                 mode=SelectSelectorMode.LIST,
+            )
+        ),
+        vol.Required(CONF_WATER_COLOUR, default=colour): SelectSelector(
+            SelectSelectorConfig(
+                options=[WATER_COLOUR_AUTO, *WATER_CLASSES],
+                translation_key=CONF_WATER_COLOUR,
+                mode=SelectSelectorMode.DROPDOWN,
             )
         ),
         vol.Required(CONF_VUOKSI, default=vuoksi): BooleanSelector(),
@@ -297,6 +309,7 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
             options = {
                 CONF_WATER_TYPE: user_input[CONF_WATER_TYPE],
                 CONF_VUOKSI: user_input[CONF_VUOKSI],
+                CONF_WATER_COLOUR: user_input[CONF_WATER_COLOUR],
             }
             if entry is not None:
                 self.hass.config_entries.async_update_entry(
@@ -315,18 +328,19 @@ class KalavahtiConfigFlow(ConfigFlow, domain=DOMAIN):
             )
 
         default_name = self._lake.name if self._lake else (self._name or "Kalapaikka")
-        water_type, vuoksi = WATER_LAKE, False
+        water_type, vuoksi, colour = WATER_LAKE, False, WATER_COLOUR_AUTO
         if entry is not None:
             water_type = entry.options.get(CONF_WATER_TYPE, WATER_LAKE)
             vuoksi = entry.options.get(CONF_VUOKSI, False)
             if entry.unique_id == unique:
                 default_name = entry.title
+                colour = entry.options.get(CONF_WATER_COLOUR, WATER_COLOUR_AUTO)
         return self.async_show_form(
             step_id="details",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_NAME, default=default_name): TextSelector(),
-                    **_water_schema(water_type, vuoksi),
+                    **_water_schema(water_type, vuoksi, colour),
                 }
             ),
         )
@@ -347,7 +361,9 @@ class KalavahtiOptionsFlow(OptionsFlow):
             step_id="init",
             data_schema=vol.Schema(
                 _water_schema(
-                    opts.get(CONF_WATER_TYPE, WATER_LAKE), opts.get(CONF_VUOKSI, False)
+                    opts.get(CONF_WATER_TYPE, WATER_LAKE),
+                    opts.get(CONF_VUOKSI, False),
+                    opts.get(CONF_WATER_COLOUR, WATER_COLOUR_AUTO),
                 )
             ),
         )
