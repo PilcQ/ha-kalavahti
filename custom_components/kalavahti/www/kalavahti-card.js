@@ -24,7 +24,7 @@
  *   show_why: true        # optional: reasons open at first
  *   title: Vieherasia     # optional
  */
-const CARD_VERSION = "1.5.0";
+const CARD_VERSION = "1.6.0";
 
 // Dates, times and numbers follow the user's Home Assistant settings
 // (Profile > language, number, time and date format, time zone).
@@ -601,11 +601,15 @@ const LURE_FISH = { ...SPECIES_NAMES, siika: "Siika", made: "Made", kirjolohi: "
 
 // "Vieherasia": which lure, fly or net suits this water and weather.
 class KalavahtiLureCard extends HTMLElement {
+  static heading = "Vieherasia";
+  static showWhy = true;
+  static css = "";
+
   setConfig(config) {
     if (!config?.entity) throw new Error("Anna entity: jokin paikan Kalavahti-sensori");
     if (config.method && !(config.method in METHODS)) throw new Error(`method: ${Object.keys(METHODS).join(", ")}`);
     if (config.species && !(config.species in LURE_FISH)) throw new Error(`species: ${Object.keys(LURE_FISH).join(", ")}`);
-    this._config = { show_why: true, ...config };
+    this._config = { show_why: this.constructor.showWhy, ...config };
     this._pick = { method: config.method, fish: config.species, why: this._config.show_why };
     this._watched = [];
     if (!this.shadowRoot) {
@@ -615,7 +619,7 @@ class KalavahtiLureCard extends HTMLElement {
         if (!key) return;
         const [name, value] = key.split(":");
         if (name === "mode") this._pick.method = undefined;
-        this._pick[name] = name === "why" ? !this._pick.why : value;
+        this._pick[name] = name === "why" ? !this._pick.why : name === "open" && this._pick.open === value ? "" : value;
         this._render();
         refocus(this.shadowRoot, `[data-set="${key}"]`);
       });
@@ -648,9 +652,9 @@ class KalavahtiLureCard extends HTMLElement {
       schema: [
         { name: "entity", required: true, selector: { entity: { filter: { integration: "kalavahti", domain: "sensor" } } } },
         { name: "title", selector: { text: {} } },
-        { name: "method", selector: select(METHODS) },
+        ...(this === KalavahtiLureCard ? [{ name: "method", selector: select(METHODS) }] : []),
         { name: "species", selector: select(LURE_FISH) },
-        { name: "show_why", default: true, selector: { boolean: {} } },
+        { name: "show_why", default: this.showWhy, selector: { boolean: {} } },
       ],
       computeLabel: (field) => labels[field.name],
     };
@@ -699,16 +703,10 @@ class KalavahtiLureCard extends HTMLElement {
     const bite = (p) => (missing(out.species[p.slug]) ? -1 : Number(out.species[p.slug].state));
     const pick = method.picks.find((p) => p.slug === this._pick.fish)
       || method.picks.reduce((best, p) => (bite(p) > bite(best) ? p : best));
-    const button = (cls, key, label, on) =>
-      `<button class="${cls}" data-set="${e(key)}" aria-pressed="${on}">${e(label)}</button>`;
-    const modeRow = modes.length > 1 ? `<div class="seg" role="group" aria-label="Vuodenaika">${
-      button("", "mode:open_water", "Avovesi", mode === "open_water")}${button("", "mode:ice", "Jäällä", mode === "ice")}</div>` : "";
     const [low, high] = pick.depth_m;
-    const why = this._pick.why ? `<div class="why">${(a.reasons || []).map((r) => `<div><b>${e(r.title)}:</b> ${e(r.text)}</div>`).join("")}
-      <small>Nyrkkisääntöjä, ei mitattua saalistietoa. Kalavahti ei tiedä, mitä lajeja vedessä elää.</small></div>` : "";
-    return `${this._water(a, f)}${modeRow}
-      <div class="seg" role="group" aria-label="Pyyntitapa">${methods.map((m) => button("", `method:${m.key}`, m.name, m === method)).join("")}</div>
-      <div class="chips" role="group" aria-label="Laji">${method.picks.map((p) => button("chip", `fish:${p.slug}`, p.fish, p === pick)).join("")}</div>
+    return `${this._water(a, f)}${this._modes(modes, mode)}
+      <div class="seg" role="group" aria-label="Pyyntitapa">${methods.map((m) => this._button("", `method:${m.key}`, m.name, m === method)).join("")}</div>
+      <div class="chips" role="group" aria-label="Laji">${method.picks.map((p) => this._button("chip", `fish:${p.slug}`, p.fish, p === pick)).join("")}</div>
       ${this._alerts(out, mode === "ice")}
       <div class="pick">
         <svg viewBox="0 0 154 84" aria-hidden="true">${(GEAR_PICTURES[pick.shape] || GEAR_PICTURES.jig)(...pick.swatches.map(e))}</svg>
@@ -720,10 +718,31 @@ class KalavahtiLureCard extends HTMLElement {
       </div>
       <h3>Jos ei käy, vaihda näihin</h3>
       <ol>${pick.alternatives.map((t) => `<li>${e(t)}</li>`).join("")}</ol>
-      <button class="link" data-set="why:" aria-expanded="${Boolean(this._pick.why)}">${this._pick.why ? "Piilota perustelut" : "Miksi juuri tämä?"}</button>
-      ${why}
-      ${method.note ? `<div class="alert">⚠️ ${e(method.note)}</div>` : ""}
-      ${pick.min_size_cm ? `<div class="note">📏 ${e(pick.fish)}: valtakunnallinen alamitta ${e(f.num(pick.min_size_cm))} cm.</div>` : ""}`;
+      ${this._why(a)}
+      ${this._notes([method], pick, f)}`;
+  }
+
+  _button(cls, key, label, on) {
+    return `<button class="${cls}" data-set="${escapeHtml(key)}" aria-pressed="${on}">${escapeHtml(label)}</button>`;
+  }
+
+  _modes(modes, mode) {
+    return modes.length > 1 ? `<div class="seg" role="group" aria-label="Vuodenaika">${
+      this._button("", "mode:open_water", "Avovesi", mode === "open_water")}${this._button("", "mode:ice", "Jäällä", mode === "ice")}</div>` : "";
+  }
+
+  _why(a) {
+    const e = escapeHtml;
+    const open = Boolean(this._pick.why);
+    return `<button class="link" data-set="why:" aria-expanded="${open}">${open ? "Piilota perustelut" : "Miksi juuri tämä?"}</button>
+      ${open ? `<div class="why">${(a.reasons || []).map((r) => `<div><b>${e(r.title)}:</b> ${e(r.text)}</div>`).join("")}
+      <small>Nyrkkisääntöjä, ei mitattua saalistietoa. Kalavahti ei tiedä, mitä lajeja vedessä elää.</small></div>` : ""}`;
+  }
+
+  _notes(methods, pick, f) {
+    const notes = [...new Set(methods.map((m) => m.note).filter(Boolean))];
+    return `${notes.map((note) => `<div class="alert">⚠️ ${escapeHtml(note)}</div>`).join("")}
+      ${pick.min_size_cm ? `<div class="note">📏 ${escapeHtml(pick.fish)}: valtakunnallinen alamitta ${escapeHtml(f.num(pick.min_size_cm))} cm.</div>` : ""}`;
   }
 
   _render() {
@@ -734,7 +753,7 @@ class KalavahtiLureCard extends HTMLElement {
     const { out, ids } = sensorsOf(hass, deviceId);
     this._watched = [this._config.entity, ...ids];
     const device = hass.devices?.[deviceId];
-    const title = this._config.title || `Vieherasia, ${device?.name_by_user || device?.name || "Kalavahti"}`;
+    const title = this._config.title || `${this.constructor.heading}, ${device?.name_by_user || device?.name || "Kalavahti"}`;
     this.shadowRoot.innerHTML = `
       <style>
         ha-card { padding: 16px; display: grid; gap: 12px; }
@@ -768,6 +787,7 @@ class KalavahtiLureCard extends HTMLElement {
         .alert { padding: 8px 10px; border-radius: 8px; background: rgba(249, 168, 37, .16); font-size: .93em; }
         .footer { font-size: .8em; }
         a { color: var(--primary-color); }
+        ${this.constructor.css}
       </style>
       <ha-card>
         <h2>🎣 ${escapeHtml(title)}</h2>
@@ -777,6 +797,101 @@ class KalavahtiLureCard extends HTMLElement {
           · Vedenlaatu: SYKE (CC BY 4.0)</div>
       </ha-card>`;
   }
+}
+
+// Water from the surface down, per water class.
+const WATER_COLUMNS = {
+  clear: "#2b7a89, #1f6472 35%, #123f4d 70%, #0a2632",
+  brown: "#8a5f2c, #6b4820 35%, #3f2a13 70%, #22160a",
+  dark: "#8f5524, #5b3a1c 22%, #24170c 60%, #120b06",
+  turbid: "#6f6a3d, #57532f 30%, #35331d 65%, #1d1c10",
+};
+
+// "Vesipatsas": the same recommendations for one species, drawn to scale by depth.
+class KalavahtiDepthCard extends KalavahtiLureCard {
+  static heading = "Vesipatsas";
+  static showWhy = false;
+  static css = `
+    .column { position: relative; display: grid; gap: 10px; align-content: space-around; min-height: 400px; box-sizing: border-box;
+              padding: 26px 10px 26px 118px; border-radius: 10px; overflow: hidden; color: #fff; }
+    .column > i, .column > span, .column > b { position: absolute; }
+    .tick { left: 8px; font-size: .85em; line-height: 1; transform: translateY(-50%); }
+    .bar { width: 16px; border-radius: 8px; background: #fff; color: #212121; font-size: .8em; line-height: 18px; min-height: 18px;
+           text-align: center; box-sizing: border-box; }
+    .sight { left: 40px; right: 0; border-top: 2px dashed rgba(255, 255, 255, .85); }
+    .bottom { left: 0; right: 0; bottom: 0; background: #8a6f45; }
+    .iced { left: 0; right: 0; top: 0; height: 10px; background: #eaf4f8; }
+    .gear { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; width: 100%; padding: 8px 10px;
+            border-radius: 10px; background: var(--card-background-color, #fff); text-align: left; line-height: 1.35; }
+    .gear:focus-visible { outline-color: #fff; }
+    .gear svg { flex: none; width: 66px; height: 40px; border-radius: 6px; background: #d5e3ea; }
+    .gear > span { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+    .gear small { color: var(--secondary-text-color); }
+    .gear .more { flex-basis: 100%; font-size: .93em; }
+    .gear .more span { display: block; padding-top: 4px; }`;
+
+  _body(out, f) {
+    const e = escapeHtml;
+    const a = out.lure?.attributes;
+    if (!a) return super._body(out, f);
+    const all = a.methods || [];
+    const modes = [...new Set(all.map((m) => m.mode))];
+    const wanted = this._pick.mode || a.mode;
+    const mode = modes.includes(wanted) ? wanted : modes[0];
+    const methods = all.filter((m) => m.mode === mode);
+    const fish = [...new Map(methods.flatMap((m) => m.picks).map((p) => [p.slug, p])).values()];
+    if (!fish.length) return super._body(out, f);
+    const bite = (p) => (missing(out.species[p.slug]) ? -1 : Number(out.species[p.slug].state));
+    const pick = fish.find((p) => p.slug === this._pick.fish) || fish.reduce((best, p) => (bite(p) > bite(best) ? p : best));
+    const used = methods.filter((m) => m.picks.some((p) => p.slug === pick.slug));
+    const gear = used.map((m) => ({ ...m.picks.find((p) => p.slug === pick.slug), key: m.key, method: m.name }))
+      .sort((x, y) => x.depth_m[0] + x.depth_m[1] - y.depth_m[0] - y.depth_m[1]);
+
+    // The picture ends a little below the deepest gear, or at the bottom of a shallow lake.
+    const deepest = Math.max(...gear.map((g) => g.depth_m[1]), a.secchi_m || 0);
+    const bottom = a.max_depth_m && a.max_depth_m <= deepest * 1.3 ? Math.max(a.max_depth_m, ...gear.map((g) => g.depth_m[1])) : 0;
+    const scale = (bottom || deepest) * 1.08;
+    const y = (m) => `${(Math.min(m, bottom || m) / scale * 100).toFixed(2)}%`;
+    const step = [0.5, 1, 2, 5, 10].find((n) => (bottom || deepest) / n <= 7) || 20;
+    const ticks = [];
+    for (let m = step; m <= (bottom || deepest); m += step) ticks.push(`<span class="tick" style="top:${y(m)}">${e(f.num(m))} m</span>`);
+    const bars = gear.map((g, i) => `<b class="bar" style="left:${42 + i * 19}px;top:${y(g.depth_m[0])};height:${
+      ((g.depth_m[1] - g.depth_m[0]) / scale * 100).toFixed(2)}%">${i + 1}</b>`);
+    const cards = gear.map((g, i) => {
+      const open = this._pick.open === g.key;
+      return `<button class="gear" data-set="open:${e(g.key)}" aria-expanded="${open}">
+        <svg viewBox="0 0 154 84" aria-hidden="true">${(GEAR_PICTURES[g.shape] || GEAR_PICTURES.jig)(...g.swatches.map(e))}</svg>
+        <span><small>${i + 1}. ${e(g.method)}, ${e(f.num(g.depth_m[0]))}–${e(f.num(g.depth_m[1]))} m</small><br><b>${e(g.name)}</b><br><small>${e(g.colour)}</small></span>
+        ${open ? `<span class="more"><span>${e(g.how)}.</span><span>${e(g.tip)}.</span><span><b>Jos ei käy:</b> ${g.alternatives.map(e).join(". ")}.</span></span>` : ""}</button>`;
+    });
+    const water = WATER_COLUMNS[a.water_class] || "#50707f, #35505d 40%, #14242c";
+    return `${this._water(a, f)}${this._modes(modes, mode)}
+      <div class="chips" role="group" aria-label="Laji">${fish.map((p) => this._button("chip", `fish:${p.slug}`, p.fish, p === pick)).join("")}</div>
+      ${this._alerts(out, mode === "ice")}
+      <div class="column" style="background:linear-gradient(${water})">
+        ${bottom ? `<i class="bottom" style="top:${y(bottom)}"></i>` : ""}
+        ${mode === "ice" ? `<i class="iced"></i>` : ""}
+        ${a.secchi_m != null ? `<i class="sight" style="top:${y(a.secchi_m)}"></i>` : ""}
+        ${ticks.join("")}${bars.join("")}${cards.join("")}
+      </div>
+      <div class="note">Numeroitu palkki näyttää, millä syvyydellä väline pyytää.${
+        a.secchi_m != null ? ` Katkoviiva on näkösyvyys ${e(f.num(a.secchi_m))} m.` : ""}${
+        bottom ? ` Hiekka on järven syvin kohta, ${e(f.num(a.max_depth_m))} m.` : ""} Syvyydet ovat arvioita. Napauta välinettä, niin näet lisää.</div>
+      ${this._why(a)}
+      ${this._notes(used, pick, f)}`;
+  }
+}
+
+if (!(window.customCards || []).some((card) => card.type === "kalavahti-depth-card")) {
+  defineCard("kalavahti-depth-card", KalavahtiDepthCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "kalavahti-depth-card",
+    name: "Kalavahti: Vesipatsas",
+    description: "Millä syvyydellä viehe, perho ja verkko pyytävät, piirrettynä järven veteen.",
+    preview: true,
+    documentationURL: "https://github.com/PilcQ/ha-kalavahti",
+  });
 }
 
 if (!(window.customCards || []).some((card) => card.type === "kalavahti-lure-card")) {
