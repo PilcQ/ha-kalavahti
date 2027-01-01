@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/PilcQ/ha-kalavahti/actions/workflows/validate.yml"><img src="https://img.shields.io/github/actions/workflow/status/PilcQ/ha-kalavahti/validate.yml?branch=main&label=Validate&logo=github" alt="Validate"></a>
   <a href="https://github.com/PilcQ/ha-kalavahti/actions/workflows/tests.yml"><img src="https://img.shields.io/github/actions/workflow/status/PilcQ/ha-kalavahti/tests.yml?branch=main&label=Tests&logo=pytest" alt="Tests"></a>
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=PilcQ&repository=ha-kalavahti&category=integration"><img src="https://img.shields.io/badge/Marketplace-Custom-41BDF5.svg?logo=home-assistant" alt="Marketplace"></a>
+  <a href="https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-kalavahti&category=integration"><img src="https://img.shields.io/badge/Marketplace-Default-41BDF5.svg?logo=home-assistant" alt="Marketplace"></a>
   <a href="https://github.com/PilcQ/ha-kalavahti/releases"><img src="https://img.shields.io/github/v/release/PilcQ/ha-kalavahti?include_prereleases&label=release" alt="Release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/PilcQ/ha-kalavahti" alt="License"></a>
   <a href="https://www.home-assistant.io/"><img src="https://img.shields.io/badge/Home%20Assistant-2025.3%2B-41BDF5?logo=home-assistant" alt="Home Assistant"></a>
@@ -54,10 +54,12 @@ Säännöt ovat **valtakunnallisia vähimmäissäädöksiä**. Alueelliset rajoi
 
 ### Home Assistant Marketplace (suositeltu)
 
-[![Avaa Home Assistantissa](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=PilcQ&repository=ha-kalavahti&category=integration)
+[![Avaa Home Assistantissa](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=PilcQ&repository=ha-kalavahti&category=integration)
 
-1. Avaa Marketplace ja lisää tämä repo mukautettuna repona (kunnes integraatio on katalogissa).
+1. Mene **Asetukset → Marketplace** ja hae nimellä **Kalavahti**, tai avaa integraatio suoraan yllä olevasta napista.
 2. Asenna **Kalavahti** ja käynnistä Home Assistant uudelleen.
+
+**Jos haku ei löydä integraatiota**, lisää se omana repona: **Asetukset → Marketplace → ⋮ → Omat repositoriot** (*Custom repositories*), osoite `https://github.com/PilcQ/ha-kalavahti` ja tyyppi Integraatio. Asenna se sitten samalla tavalla.
 
 ### Käsin
 
