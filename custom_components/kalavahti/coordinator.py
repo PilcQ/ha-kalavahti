@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 import logging
@@ -224,6 +225,7 @@ class BiteCoordinator(DataUpdateCoordinator[BiteData]):
         self.longitude: float = entry.data[CONF_LONGITUDE]
         self._station: Station | None = None
         self._station_resolved = False
+        self._latest: tuple[str, float] | None = None
 
     async def _async_station(self) -> Station | None:
         if self._station_resolved:
@@ -244,17 +246,17 @@ class BiteCoordinator(DataUpdateCoordinator[BiteData]):
         return self._station
 
     async def _async_water(self) -> tuple[Station, str, float] | None:
+        station = await self._async_station()
+        if station is None:
+            return None
         try:
-            station = await self._async_station()
-            if station is None:
-                return None
-            latest = await self.syke_client.async_get_latest(station.id)
+            self._latest = await self.syke_client.async_get_latest(station.id)
         except SuomenkalatError as err:
+            # The previous reading is still good: its age is checked below.
             _LOGGER.debug("Water temperature unavailable: %s", err)
+        if self._latest is None:
             return None
-        if latest is None:
-            return None
-        measured, temp = latest
+        measured, temp = self._latest
         when = dt_util.parse_datetime(measured)
         if when is not None:
             if when.tzinfo is None:
@@ -292,8 +294,7 @@ class BiteCoordinator(DataUpdateCoordinator[BiteData]):
             )
         except SuomenkalatError as err:
             raise UpdateFailed(str(err)) from err
-        water = await self._async_water()
-        ice = await self._async_ice()
+        water, ice = await asyncio.gather(self._async_water(), self._async_ice())
         return build_bite_data(
             weather, dt_util.utcnow(), self.latitude, self.longitude, water, ice
         )

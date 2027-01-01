@@ -266,7 +266,7 @@ entity: sensor.mokki_viehesuositus
 | Ongelma | Mitä tehdä |
 |---|---|
 | "Suomenkalat.fi ei vastaa" asennuksessa | Yritä hetken päästä uudelleen. Järvilista haetaan verkosta ensimmäisellä kerralla. |
-| Syönti-indeksi ei ole saatavilla | Säätietoja ei saatu Open-Meteosta. Tiedot haetaan uudelleen puolen tunnin välein. Rauhoitukset ja alamitat toimivat silti. |
+| Syönti-indeksi ei ole saatavilla | Heti käynnistyksen jälkeen säätä vielä haetaan taustalla, mikä kestää yleensä muutaman sekunnin. Muuten säätietoja ei saatu Open-Meteosta. Tiedot haetaan uudelleen puolen tunnin välein. Rauhoitukset ja alamitat toimivat silti. |
 | Veden lämpötila puuttuu | 40 km:n säteellä ei ole SYKEn mittausasemaa, tai mittaus on yli kolme päivää vanha, kuten usein jääpeitteen aikana. |
 | "Rajoitusalueita ei voitu tarkistaa" | Ministeriön rajapinta ei vastaa. Kalavahti yrittää uudelleen puolen tunnin välein ja näyttää viimeksi haetun tiedon enintään 14 päivää. Tarkista paikka itse osoitteesta [kalastusrajoitus.fi](https://kalastusrajoitus.fi/). |
 | Jäänpaksuus puuttuu | 60 km:n säteellä ei ole alle 14 päivää vanhaa mittausta, tai paikka on joki tai meri. Asemat mittaavat noin kymmenen päivän välein. |

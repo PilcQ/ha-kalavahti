@@ -13,7 +13,10 @@ import aiohttp
 
 from .const import API_BASE
 
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60)
+# A server that does not answer is given up in 10 s, a slow answer in 30 s.
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30, sock_connect=10)
+# The 3 MB lake list and the slow water quality register.
+SLOW_TIMEOUT = aiohttp.ClientTimeout(total=60, sock_connect=10)
 
 
 _UNNAMED = re.compile(r"^\d{7} \d{7}$")
@@ -180,10 +183,12 @@ class SuomenkalatClient:
         """Initialise with Home Assistant's shared session."""
         self._session = session
 
-    async def _get(self, endpoint: str) -> dict[str, Any]:
+    async def _get(
+        self, endpoint: str, timeout: aiohttp.ClientTimeout = REQUEST_TIMEOUT
+    ) -> dict[str, Any]:
         url = f"{API_BASE}/{endpoint}.json"
         try:
-            async with self._session.get(url, timeout=REQUEST_TIMEOUT) as resp:
+            async with self._session.get(url, timeout=timeout) as resp:
                 resp.raise_for_status()
                 payload = await asyncio.to_thread(json.loads, await resp.read())
         except (TimeoutError, aiohttp.ClientError, ValueError) as err:
@@ -196,7 +201,7 @@ class SuomenkalatClient:
 
     async def async_get_lakes(self) -> list[Lake]:
         """Return all ~29 600 lakes."""
-        payload = await self._get("jarvet")
+        payload = await self._get("jarvet", SLOW_TIMEOUT)
         lakes = await asyncio.to_thread(parse_lakes, payload["data"])
         if not lakes:
             raise SuomenkalatError("Lake list was empty")
@@ -274,6 +279,9 @@ class OpenMeteoClient:
 
 SYKE_URL = "https://rajapinnat.ymparisto.fi/api/Hydrologiarajapinta/1.1/odata"
 SUURE_SURFACE_WATER_TEMP = 11
+# Limits for one answer in many pages, so that a broken link cannot loop.
+SYKE_TIMEOUT = 30  # seconds, all pages together
+SYKE_MAX_PAGES = 20
 # Lippu_Id of an ice row says what was measured.
 ICE_TOTAL = 41  # total thickness, cm
 ICE_WEAK = 43  # ice in sight, but too weak to walk on and measure
@@ -318,18 +326,24 @@ class SykeClient:
         url = f"{SYKE_URL}/{path}"
         rows: list[dict[str, Any]] = []
         try:
-            while url:
-                async with self._session.get(
-                    url, params=params, timeout=REQUEST_TIMEOUT
-                ) as resp:
-                    resp.raise_for_status()
-                    payload = await asyncio.to_thread(json.loads, await resp.read())
-                rows.extend(payload.get("value", []))
-                url = payload.get("odata.nextLink") or ""
-                params = {}
+            async with asyncio.timeout(SYKE_TIMEOUT):
+                for _ in range(SYKE_MAX_PAGES):
+                    async with self._session.get(
+                        url, params=params, timeout=REQUEST_TIMEOUT
+                    ) as resp:
+                        resp.raise_for_status()
+                        payload = await asyncio.to_thread(json.loads, await resp.read())
+                    page = payload.get("value") if isinstance(payload, dict) else None
+                    if not isinstance(page, list):
+                        raise SuomenkalatError("Unexpected response from SYKE")
+                    rows.extend(page)
+                    url = payload.get("odata.nextLink") or ""
+                    if not url:
+                        return rows
+                    params = {}
         except (aiohttp.ClientError, TimeoutError, ValueError) as err:
             raise SuomenkalatError(f"SYKE request failed: {error_text(err)}") from None
-        return rows
+        raise SuomenkalatError("SYKE answer has too many pages")
 
     async def async_get_stations(self) -> list[Station]:
         """Every station that measures surface water temperature."""

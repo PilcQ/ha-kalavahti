@@ -204,7 +204,7 @@ async def _configured(hass: HomeAssistant, lake=LAKES[1]) -> MockConfigEntry:
     entry.add_to_hass(hass)
     with patch("custom_components.kalavahti.async_register_card", new=AsyncMock()):
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.state is ConfigEntryState.LOADED
     return entry
 
@@ -251,7 +251,7 @@ async def test_reconfigure_keeps_entities(
         result["flow_id"],
         {"name": "Saimaa", "water_type": "lake", "vuoksi_watershed": True},
     )
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"

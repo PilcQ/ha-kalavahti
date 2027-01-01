@@ -58,22 +58,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) ->
             hass, data.async_refresh_rules(), f"{DOMAIN}_rules_refresh"
         )
 
-    # Rules work offline; a weather outage only makes the bite sensors unavailable.
     bite = BiteCoordinator(hass, entry)
     restrictions = RestrictionCoordinator(hass, entry)
-    await bite.async_refresh()
     await restrictions.async_load_saved()
-    await restrictions.async_refresh()
     water = WaterCoordinator(hass, entry)
     await water.async_load_saved()
     entry.runtime_data = KalavahtiRuntime(bite, restrictions, water)
 
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    # Four slow requests once a month: never wait for them during the setup.
-    entry.async_create_background_task(
-        hass, water.async_refresh(), f"{DOMAIN}_water_quality"
-    )
+    # Never wait for the network here: a service that does not answer would
+    # hold up the start of Home Assistant. The rules work offline and the saved
+    # restrictions are already shown; the rest appears when the answers come.
+    for name, coordinator in (
+        ("bite", bite),
+        ("restrictions", restrictions),
+        ("water_quality", water),
+    ):
+        entry.async_create_background_task(
+            hass, coordinator.async_refresh(), f"{DOMAIN}_{name}"
+        )
     return True
 
 
@@ -101,6 +105,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: KalavahtiConfigEntry) -
         other.entry_id != entry.entry_id
         for other in hass.config_entries.async_entries(DOMAIN)
     ):
+        get_data(hass).async_shutdown()
         await shared_store(hass).async_remove()
         hass.data.pop(DOMAIN, None)
 

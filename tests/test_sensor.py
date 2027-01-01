@@ -27,7 +27,7 @@ async def _setup(hass: HomeAssistant, **options) -> MockConfigEntry:
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -71,7 +71,7 @@ async def test_midnight_rollover(
 
     freezer.move_to("2026-04-01 00:00:06+03:00")
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     names = _state(hass, entry, "protected_species").attributes["names"]
     assert "Harjus" in names and "Nahkiainen" in names
 
