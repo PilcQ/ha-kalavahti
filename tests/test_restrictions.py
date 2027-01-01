@@ -146,7 +146,7 @@ async def _setup(hass: HomeAssistant, lat: float = 61.5) -> MockConfigEntry:
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     return entry
 
 
@@ -226,7 +226,7 @@ async def test_outage_keeps_known_restriction(
 
     mock_restrictions_api.side_effect = SuomenkalatError("down")
     assert await hass.config_entries.async_reload(entry.entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     state = _state(hass, entry)
     assert state.state == STATE_ON
     assert state.attributes["check_failed"] is True
@@ -237,7 +237,7 @@ async def test_outage_keeps_known_restriction(
     # Two weeks without an answer: no longer trusted.
     freezer.tick(timedelta(days=14, hours=13))
     async_fire_time_changed(hass, dt_util.utcnow())
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     coordinator.async_update_listeners()
     assert _state(hass, entry).state == STATE_UNAVAILABLE
 
@@ -250,7 +250,7 @@ async def test_saved_answer_only_for_same_place(
     entry = await _setup(hass)
     mock_restrictions_api.side_effect = SuomenkalatError("down")
     hass.config_entries.async_update_entry(entry, data={**entry.data, "latitude": 62.5})
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert _state(hass, entry).state == STATE_UNAVAILABLE
 
 
@@ -265,7 +265,7 @@ async def test_season_ends_at_midnight(
     calls = mock_restrictions_api.await_count
     freezer.move_to("2026-12-31 22:00:06+00:00")
     async_fire_time_changed(hass, dt_util.utcnow())
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert mock_restrictions_api.await_count == calls
     assert _state(hass, entry).state == STATE_OFF
 

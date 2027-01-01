@@ -25,7 +25,7 @@ async def test_setup_unload_and_card(hass: HomeAssistant, hass_client) -> None:
     hass.config.components.add("frontend")
     with patch("custom_components.kalavahti.frontend.add_extra_js_url") as add_js:
         assert await hass.config_entries.async_setup(entry.entry_id)
-        await hass.async_block_till_done()
+        await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.state is ConfigEntryState.LOADED
 
     client = await hass_client()
@@ -52,8 +52,8 @@ async def test_last_removed_location_deletes_lake_list(
         "data": {},
     }
     await hass.config_entries.async_remove(entries[0].entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert f"{DOMAIN}.lakes" in hass_storage
     await hass.config_entries.async_remove(entries[1].entry_id)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
     assert f"{DOMAIN}.lakes" not in hass_storage

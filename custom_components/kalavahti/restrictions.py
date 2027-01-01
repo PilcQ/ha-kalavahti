@@ -158,7 +158,9 @@ def parse_rules(text: Any) -> tuple[Rule, ...]:
         return ()
     rules: dict[Rule, None] = {}
     for part in re.split(r"<br\s*/?>", str(text), flags=re.IGNORECASE):
-        if m := _RULE_RE.match(part):
+        m = _RULE_RE.match(part)
+        # A month 13 in the source would break the sensor when dates are counted.
+        if m and all(1 <= int(m[k]) <= 12 for k in ("m1", "m2")) and int(m["d2"]) > 0:
             rule = Rule(
                 m["name"].strip(),
                 (int(m["d1"]), int(m["m1"])),
@@ -318,4 +320,9 @@ class RestrictionClient:
             ) from None
         if not isinstance(payload, dict):
             raise SuomenkalatError("Kalastusrajoitus WFS returned no GeoJSON")
-        return await asyncio.to_thread(parse_features, payload, lat, lon)
+        try:
+            return await asyncio.to_thread(parse_features, payload, lat, lon)
+        except (AttributeError, LookupError, TypeError, ValueError) as err:
+            raise SuomenkalatError(
+                f"Kalastusrajoitus WFS returned bad data: {error_text(err)}"
+            ) from None

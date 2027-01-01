@@ -17,7 +17,7 @@ from typing import Any
 
 import aiohttp
 
-from .api import REQUEST_TIMEOUT, SuomenkalatError, error_text, haversine_km
+from .api import SLOW_TIMEOUT, SuomenkalatError, error_text, haversine_km
 
 VESLA_URL = "https://rajapinnat.ymparisto.fi/api/vesla/2.0/odata"
 SECCHI_DEPTH = 4  # YmpSuure_Id
@@ -154,7 +154,7 @@ class VeslaClient:
     async def _get(self, path: str, params: dict[str, str]) -> list[dict[str, Any]]:
         try:
             async with self._session.get(
-                f"{VESLA_URL}/{path}", params=params, timeout=REQUEST_TIMEOUT
+                f"{VESLA_URL}/{path}", params=params, timeout=SLOW_TIMEOUT
             ) as resp:
                 resp.raise_for_status()
                 payload = await asyncio.to_thread(json.loads, await resp.read())
